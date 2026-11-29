@@ -52,8 +52,18 @@ test('grid selection excludes disabled controls and row focus accepts opaque IDs
           grid.dispatchEvent(new CustomEvent('htmx:after:settle', {bubbles:true}));
         }, {id, action});
         assert.equal(await page.locator('[data-grid-actions]').evaluate(el => el === document.activeElement), true);
+        assert.equal(await page.locator('form').evaluate(grid => grid.hasAttribute('data-mero-grid-focus')), false);
       }
     }
+    await page.locator('form').evaluate(grid => {
+      const actions = grid.querySelector('[data-grid-actions]');
+      actions.dataset.gridActions = '42';
+      actions.disabled = true;
+      grid.dataset.meroGridFocus = 'edit-42';
+      grid.dispatchEvent(new CustomEvent('htmx:after:settle', {bubbles:true}));
+    });
+    assert.equal(await page.getByRole('button', {name:'Add', exact:true}).evaluate(el => el === document.activeElement), true);
+    assert.equal(await page.locator('form').evaluate(grid => grid.hasAttribute('data-mero-grid-focus')), false);
   });
 
 test('grid focus and stale-response protection support application-defined contracts',
@@ -62,32 +72,242 @@ test('grid focus and stale-response protection support application-defined contr
     const browser = await playwright[engine].launch({executablePath:engine === 'chromium' ? browserConfig.chromeExecutable : undefined});
     t.after(() => browser.close());
     const page = await browser.newPage();
-    await page.setContent(`<section data-mero-grid data-grid-revision="7" data-grid-revision-header="Assets-Revision" data-inventory-revision="100">
-      <input name="q"><input name="asset-search" data-grid-focus-key="search">
-      <button data-grid-focus-key="sort-price">Price</button>
-    </section><section data-mero-grid><button data-grid-focus-key="sort-price">Other price</button></section>`);
+    await page.setContent(`<section data-mero-grid data-mero-grid-revision="7" data-mero-grid-revision-header=" Assets-Revision " data-inventory-revision="100">
+      <input name="q"><input name="asset-search" data-mero-grid-focus-key="search">
+      <button type="button" data-mero-grid-focus-key="sort-price">Price</button>
+      <fieldset disabled><button type="button" data-mero-grid-focus-key="disabled-key">Locked</button></fieldset>
+      <button type="button" data-mero-focus-fallback>Fallback</button>
+      <button type="button" data-grid-add>Add</button>
+    </section>
+    <section data-mero-grid data-mero-grid-revision="" data-inventory-revision="7">
+      <button type="button" data-mero-grid-focus-key="sort-price">Other price</button>
+      <button type="button" data-grid-add>Other add</button>
+    </section>
+    <section data-mero-grid data-mero-grid-revision="0" data-inventory-revision="100"></section>
+    <section data-mero-grid data-mero-grid-revision="7" data-mero-grid-revision-header="Bad Header"></section>`);
     await page.addScriptTag({path:'ui/mero-collections.js'});
+    const first = page.locator('section').nth(0);
+    const legacy = page.locator('section').nth(1);
+    const zero = page.locator('section').nth(2);
+    const invalidHeader = page.locator('section').nth(3);
+
     for (const key of ['search', 'sort-price']) {
-      await page.locator('section').first().evaluate((grid, key) => {
+      await first.evaluate((grid, key) => {
         grid.dataset.meroGridFocus = key;
         grid.dispatchEvent(new CustomEvent('htmx:after:settle', {bubbles:true}));
       }, key);
-      assert.equal(await page.locator('section').first().locator(`[data-grid-focus-key="${key}"]`).evaluate(el => el === document.activeElement), true);
+      assert.equal(await first.locator(`[data-mero-grid-focus-key="${key}"]`).evaluate(el => el === document.activeElement), true);
+      assert.equal(await first.evaluate(grid => grid.hasAttribute('data-mero-grid-focus')), false);
     }
+    // Disabled explicit key skips legacy selector and falls back to data-mero-focus-fallback.
+    await first.evaluate(grid => {
+      grid.querySelector('[data-mero-grid-focus-key="search"]').disabled = true;
+      grid.dataset.meroGridFocus = 'search';
+      grid.dispatchEvent(new CustomEvent('htmx:after:settle', {bubbles:true}));
+    });
+    assert.equal(await first.locator('[data-mero-focus-fallback]').evaluate(el => el === document.activeElement), true);
+    assert.equal(await first.evaluate(grid => grid.hasAttribute('data-mero-grid-focus')), false);
+    // Disabled control inside disabled fieldset and missing application keys clear attribute and use fallback chain.
+    for (const key of ['disabled-key', 'deleted-row-42']) {
+      await first.locator('[data-mero-grid-focus-key="sort-price"]').focus();
+      await first.evaluate((grid, key) => {
+        grid.dataset.meroGridFocus = key;
+        grid.dispatchEvent(new CustomEvent('htmx:after:settle', {bubbles:true}));
+      }, key);
+      assert.equal(await first.locator('[data-mero-focus-fallback]').evaluate(el => el === document.activeElement), true);
+      assert.equal(await first.evaluate(grid => grid.hasAttribute('data-mero-grid-focus')), false);
+    }
+    // Without data-mero-focus-fallback, missing application key falls back to data-grid-add.
+    await legacy.evaluate(grid => {
+      grid.dataset.meroGridFocus = 'deleted-row-99';
+      grid.dispatchEvent(new CustomEvent('htmx:after:settle', {bubbles:true}));
+    });
+    assert.equal(await legacy.locator('[data-grid-add]').evaluate(el => el === document.activeElement), true);
+    assert.equal(await legacy.evaluate(grid => grid.hasAttribute('data-mero-grid-focus')), false);
+
+    const dispatchSwap = (locator, headers, status) => locator.evaluate((grid, {headers, status}) => {
+      return grid.dispatchEvent(new CustomEvent('htmx:before:swap', {
+        bubbles:true, cancelable:true,
+        detail:{ctx:{target:grid, response:{status, headers:new Headers(headers)}}},
+      }));
+    }, {headers, status});
+
     for (const [headers, status, allowed] of [
       [{'Assets-Revision':'6'}, 200, false],
       [{'Assets-Revision':'7'}, 200, true],
       [{'Assets-Revision':'8'}, 200, true],
+      [{'Assets-Revision':''}, 200, true],
+      [{'Assets-Revision':'   '}, 200, true],
+      [{'Assets-Revision':'unknown'}, 200, true],
       [{'Inventory-Revision':'1'}, 200, true],
       [{}, 200, true], [{}, 409, true], [{}, 422, true], [{}, 500, false],
     ]) {
-      assert.equal(await page.locator('section').first().evaluate((grid, {headers, status}) => {
-        return grid.dispatchEvent(new CustomEvent('htmx:before:swap', {
-          bubbles:true, cancelable:true,
-          detail:{ctx:{target:grid, response:{status, headers:new Headers(headers)}}},
-        }));
-      }, {headers, status}), allowed, JSON.stringify({headers, status}));
+      assert.equal(await dispatchSwap(first, headers, status), allowed, JSON.stringify({headers, status}));
     }
+    // Blank data-mero-grid-revision falls back to legacy data-inventory-revision and Inventory-Revision.
+    assert.equal(await dispatchSwap(legacy, {'Inventory-Revision':'6'}, 200), false);
+    assert.equal(await dispatchSwap(legacy, {'Inventory-Revision':'7'}, 200), true);
+    // Numeric zero takes precedence over legacy data-inventory-revision.
+    assert.equal(await dispatchSwap(zero, {'Inventory-Revision':'1'}, 200), true);
+    assert.equal(await dispatchSwap(zero, {'Inventory-Revision':'-1'}, 200), false);
+    // Malformed revision header name does not throw or bypass error-swap blocking.
+    assert.equal(await dispatchSwap(invalidHeader, {}, 200), true);
+    assert.equal(await dispatchSwap(invalidHeader, {}, 500), false);
+  });
+
+test('htmx grid swaps keep rendered content and server revision aligned',
+  {skip: !playwright && 'Install Playwright to run the browser regression'}, async t => {
+    const {readFile} = await import('node:fs/promises');
+    const engine = browserConfig.engine || 'chromium';
+    const browser = await playwright[engine].launch({executablePath:engine === 'chromium' ? browserConfig.chromeExecutable : undefined});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const origin = 'http://grid-revision.test';
+    const htmxJs = await readFile(new URL('../public/vendor/htmx.min.js', import.meta.url));
+    const collectionsJs = await readFile(new URL('../ui/mero-collections.js', import.meta.url));
+    await page.route(origin + '/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/') {
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><html><head><script src="/htmx.min.js"></script><script defer src="/mero-collections.js"></script></head><body>
+            <output id="side-status">Idle</output>
+            <section id="assets-grid" data-mero-grid data-mero-grid-revision="7" data-mero-grid-revision-header="Assets-Revision">
+              <p data-body>Revision 7</p>
+              <button type="button" id="noop" hx-get="/noop" hx-target="closest [data-mero-grid]" hx-swap="none settle:0">No-op</button>
+              <button type="button" id="oob" hx-get="/oob" hx-target="closest [data-mero-grid]" hx-swap="outerHTML">OOB only</button>
+              <button type="button" id="rev8" hx-get="/rev8" hx-target="closest [data-mero-grid]" hx-swap="outerHTML">Load 8</button>
+            </section>
+            <section id="secondary-grid" data-mero-grid data-mero-grid-revision="3" data-mero-grid-revision-header="Assets-Revision">
+              <p data-body>Secondary 3</p>
+            </section>
+            <section id="legacy-grid" data-mero-grid data-inventory-revision="7">
+              <p data-body>Legacy 7</p>
+              <button type="button" id="legacy8" hx-get="/legacy8" hx-target="closest [data-mero-grid]" hx-swap="outerHTML">Legacy 8</button>
+            </section>
+          </body></html>`,
+        });
+      }
+      if (path === '/htmx.min.js') return route.fulfill({contentType:'application/javascript', body:htmxJs});
+      if (path === '/mero-collections.js') return route.fulfill({contentType:'application/javascript', body:collectionsJs});
+      if (path === '/noop') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'9'},
+          body:'<p data-body>Should not render</p>',
+        });
+      }
+      if (path === '/oob') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'9'},
+          body:'<output id="side-status" hx-swap-oob="innerHTML">OOB saved</output><section id="secondary-grid" hx-swap-oob="innerHTML"><p data-body>Secondary OOB</p></section>',
+        });
+      }
+      if (path === '/rev8') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'8'},
+          body:`<section id="assets-grid" data-mero-grid data-mero-grid-revision="8" data-mero-grid-revision-header="Assets-Revision">
+            <p data-body>Revision 8</p>
+            <button type="button" id="stale7" hx-get="/stale7" hx-target="closest [data-mero-grid]" hx-swap="outerHTML">Stale 7</button>
+            <button type="button" id="morph9" hx-get="/morph9" hx-target="closest [data-mero-grid]" hx-swap="outerMorph">Morph 9</button>
+          </section>`,
+        });
+      }
+      if (path === '/stale7') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'7'},
+          body:'<section id="assets-grid" data-mero-grid data-mero-grid-revision="7" data-mero-grid-revision-header="Assets-Revision"><p data-body>Stale 7</p></section>',
+        });
+      }
+      if (path === '/morph9') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'9'},
+          body:`<section id="assets-grid" data-mero-grid data-mero-grid-revision="9" data-mero-grid-revision-header="Assets-Revision">
+            <p data-body>Revision 9</p>
+            <button type="button" id="stale8" hx-get="/stale8" hx-target="closest [data-mero-grid]" hx-swap="outerMorph">Stale 8</button>
+          </section>`,
+        });
+      }
+      if (path === '/stale8') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'8'},
+          body:'<section id="assets-grid" data-mero-grid data-mero-grid-revision="8" data-mero-grid-revision-header="Assets-Revision"><p data-body>Stale 8</p></section>',
+        });
+      }
+      if (path === '/legacy8') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Inventory-Revision':'8'},
+          body:`<section id="legacy-grid" data-mero-grid data-inventory-revision="8">
+            <p data-body>Legacy 8</p>
+            <button type="button" id="legacy7" hx-get="/legacy7" hx-target="closest [data-mero-grid]" hx-swap="outerHTML">Legacy 7</button>
+          </section>`,
+        });
+      }
+      if (path === '/legacy7') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Inventory-Revision':'7'},
+          body:'<section id="legacy-grid" data-mero-grid data-inventory-revision="7"><p data-body>Stale legacy 7</p></section>',
+        });
+      }
+      return route.abort();
+    });
+
+    await page.goto(origin + '/');
+    const grid = page.locator('#assets-grid');
+    const secondary = page.locator('#secondary-grid');
+    const legacy = page.locator('#legacy-grid');
+    const clickAndFinish = async selector => {
+      const done = page.evaluate(() => new Promise(resolve => document.addEventListener('htmx:finally:request', () => resolve(), {once: true})));
+      await page.locator(selector).click();
+      await done;
+    };
+
+    // Modifier-bearing none swap leaves grid content and revision untouched.
+    await clickAndFinish('#noop');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '7');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 7');
+
+    // Modifier-only swap spec inherits htmx.config.defaultSwap ('none') and leaves revision untouched.
+    await page.evaluate(() => {
+      window.htmx.config.defaultSwap = 'none';
+      document.getElementById('noop').setAttribute('hx-swap', 'show:none');
+    });
+    await clickAndFinish('#noop');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '7');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 7');
+    await page.evaluate(() => { window.htmx.config.defaultSwap = 'innerHTML'; });
+
+    // OOB-only response updates OOB targets without bumping primary or secondary grid revisions.
+    await clickAndFinish('#oob');
+    assert.equal(await page.locator('#side-status').textContent(), 'OOB saved');
+    assert.equal(await secondary.locator('[data-body]').textContent(), 'Secondary OOB');
+    assert.equal(await secondary.getAttribute('data-mero-grid-revision'), '3');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '7');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 7');
+
+    // outerHTML replacement atomically updates content and revision, then rejects stale revision 7.
+    await clickAndFinish('#rev8');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 8');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '8');
+    await clickAndFinish('#stale7');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '8');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 8');
+
+    // outerMorph atomically updates content and revision, then rejects stale revision 8.
+    await clickAndFinish('#morph9');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 9');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '9');
+    await clickAndFinish('#stale8');
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '9');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 9');
+
+    // Legacy data-inventory-revision grid updates via outerHTML and rejects stale Inventory-Revision responses.
+    await clickAndFinish('#legacy8');
+    assert.equal(await legacy.locator('[data-body]').textContent(), 'Legacy 8');
+    assert.equal(await legacy.getAttribute('data-inventory-revision'), '8');
+    await clickAndFinish('#legacy7');
+    assert.equal(await legacy.getAttribute('data-inventory-revision'), '8');
+    assert.equal(await legacy.locator('[data-body]').textContent(), 'Legacy 8');
   });
 
 test('collection interactions preserve drafts, keyboard focus and access to popover actions',
