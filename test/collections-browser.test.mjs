@@ -186,6 +186,8 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
             <button type="button" id="stale9" hx-get="/stale9" hx-target="#assets-grid" hx-swap="innerHTML settle:0">Stale 9</button>
             <button type="button" id="swap12" hx-get="/swap12" hx-target="#assets-grid" hx-swap="innerHTML swap:250ms">Swap 12</button>
             <button type="button" id="stale11" hx-get="/stale11" hx-target="#assets-grid" hx-swap="innerHTML settle:0">Stale 11</button>
+            <button type="button" id="swap14" hx-get="/swap14" hx-target="#assets-grid" hx-swap="innerHTML swap:250ms">Swap 14</button>
+            <button type="button" id="stale15" hx-get="/stale15" hx-target="#assets-grid" hx-swap="innerHTML settle:0">Stale 15</button>
             <section id="legacy-grid" data-mero-grid data-inventory-revision="7">
               <p data-body>Legacy 7</p>
               <button type="button" id="legacy8" hx-get="/legacy8" hx-target="closest [data-mero-grid]" hx-swap="innerHTML">Legacy 8</button>
@@ -234,13 +236,31 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
       if (path === '/swap12') {
         return route.fulfill({
           contentType:'text/html', headers:{'Assets-Revision':'12'},
-          body:'<p id="assets-row" class="v12" data-body>Revision 12</p>',
+          body:'<p id="assets-row" class="v12" data-body>Revision 12</p><button type="button" id="rev16-inner" hx-get="/rev16" hx-target="closest [data-mero-grid]" hx-swap="innerHTML settle:0">Rev 16 inner</button>',
         });
       }
       if (path === '/stale11') {
         return route.fulfill({
           contentType:'text/html', headers:{'Assets-Revision':'11'},
           body:'<p id="assets-row" class="v11" data-body>Stale 11</p>',
+        });
+      }
+      if (path === '/swap14') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'14'},
+          body:'<p id="assets-row" class="v14" data-body>Revision 14</p>',
+        });
+      }
+      if (path === '/rev16') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'16'},
+          body:'<p id="assets-row" class="v16" data-body>Revision 16</p>',
+        });
+      }
+      if (path === '/stale15') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'15'},
+          body:'<p id="assets-row" class="v15" data-body>Stale 15</p>',
         });
       }
       if (path === '/legacy8') {
@@ -339,6 +359,34 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
     await swap12Finished;
     assert.equal(await grid.getAttribute('data-mero-grid-revision'), '12');
     assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 12');
+
+    // Delayed older swap (rev 14, swap:250ms) cannot overwrite a newer swap (rev 16 triggered inside the grid, no delay); stale rev 15 is rejected while rev 16 waits.
+    const swap14Finished = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:finally:request', event => {
+        if (event.target.id === 'swap14') resolve();
+      });
+    }));
+    const rev16Finished = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:after:swap', event => {
+        if (event.detail.ctx.response?.headers.get('Assets-Revision') === '16') resolve();
+      });
+    }));
+    await page.locator('#swap14').click();
+    await page.waitForFunction(() => document.getElementById('assets-grid').classList.contains('htmx-swapping'));
+    const rev16Received = page.waitForResponse(origin + '/rev16');
+    await page.locator('#rev16-inner').click();
+    await rev16Received;
+    const stale15Done = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:finally:request', event => {
+        if (event.target.id === 'stale15') resolve();
+      });
+    }));
+    await page.locator('#stale15').click();
+    await stale15Done;
+    await swap14Finished;
+    await rev16Finished;
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '16');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 16');
 
     // Legacy data-inventory-revision grid advances on real innerHTML swap and rejects stale responses.
     await clickAndFinish('#legacy8');
