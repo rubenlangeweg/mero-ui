@@ -81,8 +81,10 @@
   const taskRevisions = new WeakMap();
   const activeGridSwaps = new WeakMap();
   const queuedGridSwaps = new WeakMap();
+  const replayingGridSwaps = new WeakSet();
   const ctxGridSwaps = new WeakMap();
-  const inPlaceGridSwaps = new Set(['innerHTML', 'innerMorph', 'outerMorph', 'outerSync', 'textContent', 'afterbegin', 'beforeend']);
+  const incrementalGridSwaps = new Set(['afterbegin', 'beforeend']);
+  const inPlaceGridSwaps = new Set(['innerHTML', 'innerMorph', 'outerMorph', 'outerSync', 'textContent', ...incrementalGridSwaps]);
   const serializedGridSwaps = new Set([...inPlaceGridSwaps, 'outerHTML']);
   function swapStyleOf(swapSpec) {
     if (!swapSpec) return '';
@@ -92,10 +94,17 @@
   function tracksGridRevision(grid) {
     return grid.hasAttribute('data-mero-grid-revision') || grid.hasAttribute('data-mero-grid-revision-header') || grid.hasAttribute('data-inventory-revision');
   }
-  function effectiveGridRevision(grid) {
+  function effectiveGridRevision(grid, includeQueued = true) {
     let best = currentGridRevision(grid);
-    for (const candidate of [activeGridSwaps.get(grid)?.revision, queuedGridSwaps.get(grid)?.revision]) {
-      if (candidate != null && (best === null || candidate > best)) best = candidate;
+    const activeRev = activeGridSwaps.get(grid)?.revision;
+    if (activeRev != null && (best === null || activeRev > best)) best = activeRev;
+    if (includeQueued) {
+      const queue = queuedGridSwaps.get(grid);
+      if (queue) {
+        for (const item of queue) {
+          if (item.revision != null && (best === null || item.revision > best)) best = item.revision;
+        }
+      }
     }
     return best;
   }
@@ -112,20 +121,60 @@
     if (typeof target !== 'string') return target;
     try { return document.querySelector(target); } catch { return null; }
   }
-  function flushQueuedGridSwap(grid) {
-    const queued = queuedGridSwaps.get(grid);
-    if (!queued) return;
-    queuedGridSwaps.delete(grid);
-    const replayTarget = grid.isConnected ? grid : resolveTarget(queued.ctx.target);
-    if (!replayTarget?.isConnected || typeof window.htmx?.swap !== 'function') {
-      queued.resolve();
+  function flushQueuedGridSwap(grid, taskTarget) {
+    const queue = queuedGridSwaps.get(grid);
+    if (!queue?.length) {
+      queuedGridSwaps.delete(grid);
       return;
     }
+    const replacement = resolveTarget(taskTarget);
+    const liveGrid = grid.isConnected ? grid : (replacement?.isConnected && replacement.matches?.(gridSelector) ? replacement : null);
+    if (liveGrid && liveGrid !== grid) {
+      queuedGridSwaps.delete(grid);
+      const existing = queuedGridSwaps.get(liveGrid);
+      queuedGridSwaps.set(liveGrid, existing ? [...queue, ...existing] : queue);
+    }
+    const activeQueueKey = liveGrid || grid;
+    const activeQueue = queuedGridSwaps.get(activeQueueKey);
+    const queued = activeQueue?.shift();
+    if (!activeQueue?.length) queuedGridSwaps.delete(activeQueueKey);
+    if (!queued) return;
+    const fallbackTarget = resolveTarget(queued.ctx.target);
+    const replayTarget = liveGrid || (fallbackTarget?.isConnected ? fallbackTarget : null);
+    if (!replayTarget?.isConnected || typeof window.htmx?.swap !== 'function') {
+      queued.resolve();
+      if (activeQueue?.length) {
+        for (const item of activeQueue.splice(0)) item.resolve();
+        queuedGridSwaps.delete(activeQueueKey);
+      }
+      return;
+    }
+    if (liveGrid && (queued.ctx.target === grid || !fallbackTarget?.isConnected)) {
+      queued.ctx.target = liveGrid;
+    }
     if (!queued.ctx.sourceElement?.isConnected) queued.ctx.sourceElement = replayTarget;
-    Promise.resolve().then(() => window.htmx.swap(queued.ctx)).finally(queued.resolve);
+    const reservation = { ctx: queued.ctx, task: null, revision: queued.revision };
+    activeGridSwaps.set(replayTarget, reservation);
+    replayingGridSwaps.add(queued.ctx);
+    Promise.resolve()
+      .then(() => window.htmx.swap(queued.ctx))
+      .catch(error => {
+        queued.ctx.status = `error: ${error}`;
+        const source = queued.ctx.sourceElement?.isConnected ? queued.ctx.sourceElement : replayTarget;
+        source?.dispatchEvent(new CustomEvent('htmx:error', { bubbles: true, detail: { ctx: queued.ctx, error } }));
+      })
+      .finally(() => {
+        replayingGridSwaps.delete(queued.ctx);
+        if (activeGridSwaps.get(replayTarget) === reservation) {
+          activeGridSwaps.delete(replayTarget);
+          flushQueuedGridSwap(replayTarget, replayTarget);
+        }
+        queued.resolve();
+      });
   }
   document.addEventListener('htmx:before:swap', event => {
     const { ctx, tasks } = event.detail;
+    const replaying = replayingGridSwaps.delete(ctx);
     const rawTarget = resolveTarget(ctx.target);
     const mainTask = Array.isArray(tasks) ? tasks.find(task => task?.type === 'main') : null;
     const mainTarget = mainTask ? resolveTarget(mainTask.target) : null;
@@ -149,7 +198,7 @@
       return;
     }
     const revision = readRevisionHeader(ctx.response?.headers, target);
-    const currentRevision = effectiveGridRevision(target);
+    const currentRevision = effectiveGridRevision(target, !replaying);
     if (revision !== null && currentRevision !== null && revision < currentRevision) {
       event.preventDefault();
       return;
@@ -159,15 +208,18 @@
     if (!tracksGridRevision(target)) return;
     const active = activeGridSwaps.get(target);
     if (active && active.ctx !== ctx && typeof window.htmx?.swap === 'function') {
-      // Keep only the newest waiting swap behind an in-flight delayed swap so an older delay cannot overwrite newer content.
+      // Serialize overlapping grid swaps; preserve incremental appends/prepends in order, while full replacements supersede waiting swaps.
       event.preventDefault();
-      const previous = queuedGridSwaps.get(target);
-      previous?.resolve();
       let resolve;
       const deferred = new Promise(done => { resolve = done; });
       const existing = ctx.extensionPromise;
       ctx.extensionPromise = existing ? existing.then(() => deferred, () => deferred) : deferred;
-      queuedGridSwaps.set(target, { ctx, revision, resolve });
+      const queue = queuedGridSwaps.get(target) || [];
+      if (!incrementalGridSwaps.has(style)) {
+        for (const item of queue.splice(0)) item.resolve();
+      }
+      queue.push({ ctx, revision, resolve });
+      queuedGridSwaps.set(target, queue);
       return;
     }
     const entry = { ctx, task: mainTask, revision };
@@ -193,7 +245,7 @@
     taskRevisions.delete(entry.task);
     if (activeGridSwaps.get(grid) === entry) {
       activeGridSwaps.delete(grid);
-      flushQueuedGridSwap(grid);
+      flushQueuedGridSwap(grid, entry.task.target);
     }
   });
   document.addEventListener('htmx:finally:request', event => {
