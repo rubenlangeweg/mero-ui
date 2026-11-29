@@ -174,11 +174,18 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
           body: `<!doctype html><html><head><script src="/htmx.min.js"></script><script defer src="/mero-collections.js"></script></head><body>
             <output id="side-status">Idle</output>
             <section id="assets-grid" data-mero-grid data-mero-grid-revision="7" data-mero-grid-revision-header="Assets-Revision">
-              <p data-body>Revision 7</p>
+              <p id="assets-row" class="v7" data-body>Revision 7</p>
               <button type="button" id="noop" hx-get="/noop" hx-target="closest [data-mero-grid]" hx-swap="none settle:0">No-op</button>
               <button type="button" id="oob" hx-get="/oob" hx-target="closest [data-mero-grid]" hx-swap="innerHTML">OOB only</button>
               <button type="button" id="rev8" hx-get="/rev8" hx-target="closest [data-mero-grid]" hx-swap="innerHTML">Load 8</button>
             </section>
+            <section id="secondary-grid" data-mero-grid data-mero-grid-revision="3" data-mero-grid-revision-header="Assets-Revision">
+              <p data-body>Secondary 3</p>
+            </section>
+            <button type="button" id="settle10" hx-get="/settle10" hx-target="#assets-grid" hx-swap="innerHTML settle:250ms">Settle 10</button>
+            <button type="button" id="stale9" hx-get="/stale9" hx-target="#assets-grid" hx-swap="innerHTML settle:0">Stale 9</button>
+            <button type="button" id="swap12" hx-get="/swap12" hx-target="#assets-grid" hx-swap="innerHTML swap:250ms">Swap 12</button>
+            <button type="button" id="stale11" hx-get="/stale11" hx-target="#assets-grid" hx-swap="innerHTML settle:0">Stale 11</button>
             <section id="legacy-grid" data-mero-grid data-inventory-revision="7">
               <p data-body>Legacy 7</p>
               <button type="button" id="legacy8" hx-get="/legacy8" hx-target="closest [data-mero-grid]" hx-swap="innerHTML">Legacy 8</button>
@@ -197,19 +204,43 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
       if (path === '/oob') {
         return route.fulfill({
           contentType:'text/html', headers:{'Assets-Revision':'9'},
-          body:'<output id="side-status" hx-swap-oob="innerHTML">OOB saved</output>',
+          body:'<output id="side-status" hx-swap-oob="innerHTML">OOB saved</output><section id="secondary-grid" hx-swap-oob="innerHTML"><p data-body>Secondary OOB</p></section>',
         });
       }
       if (path === '/rev8') {
         return route.fulfill({
           contentType:'text/html', headers:{'Assets-Revision':'8'},
-          body:'<p data-body>Revision 8</p><button type="button" id="stale7" hx-get="/stale7" hx-target="closest [data-mero-grid]" hx-swap="innerHTML">Stale 7</button>',
+          body:'<p id="assets-row" class="v8" data-body>Revision 8</p><button type="button" id="stale7" hx-get="/stale7" hx-target="closest [data-mero-grid]" hx-swap="innerHTML">Stale 7</button>',
         });
       }
       if (path === '/stale7') {
         return route.fulfill({
           contentType:'text/html', headers:{'Assets-Revision':'7'},
           body:'<p data-body>Stale 7</p>',
+        });
+      }
+      if (path === '/settle10') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'10'},
+          body:'<p id="assets-row" class="v10" data-body>Revision 10</p>',
+        });
+      }
+      if (path === '/stale9') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'9'},
+          body:'<p id="assets-row" class="v9" data-body>Stale 9</p>',
+        });
+      }
+      if (path === '/swap12') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'12'},
+          body:'<p id="assets-row" class="v12" data-body>Revision 12</p>',
+        });
+      }
+      if (path === '/stale11') {
+        return route.fulfill({
+          contentType:'text/html', headers:{'Assets-Revision':'11'},
+          body:'<p id="assets-row" class="v11" data-body>Stale 11</p>',
         });
       }
       if (path === '/legacy8') {
@@ -229,6 +260,7 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
 
     await page.goto(origin + '/');
     const grid = page.locator('#assets-grid');
+    const secondary = page.locator('#secondary-grid');
     const legacy = page.locator('#legacy-grid');
     const clickAndFinish = async selector => {
       const done = page.evaluate(() => new Promise(resolve => document.addEventListener('htmx:finally:request', () => resolve(), {once: true})));
@@ -251,9 +283,11 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
     assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 7');
     await page.evaluate(() => { window.htmx.config.defaultSwap = 'innerHTML'; });
 
-    // OOB-only response updates the OOB target without bumping the grid revision.
+    // OOB-only response updates OOB targets without bumping primary or secondary grid revisions.
     await clickAndFinish('#oob');
     assert.equal(await page.locator('#side-status').textContent(), 'OOB saved');
+    assert.equal(await secondary.locator('[data-body]').textContent(), 'Secondary OOB');
+    assert.equal(await secondary.getAttribute('data-mero-grid-revision'), '3');
     assert.equal(await grid.getAttribute('data-mero-grid-revision'), '7');
     assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 7');
 
@@ -266,6 +300,45 @@ test('in-place htmx grid swaps advance revision only when the grid itself swaps'
     await clickAndFinish('#stale7');
     assert.equal(await grid.getAttribute('data-mero-grid-revision'), '8');
     assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 8');
+
+    // Overlapping lower-revision swap arriving during rev 10's settle window is rejected.
+    const settleFinished = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:finally:request', event => {
+        if (event.target.id === 'settle10') resolve();
+      });
+    }));
+    await page.locator('#settle10').click();
+    await page.waitForFunction(() => document.getElementById('assets-grid').classList.contains('htmx-settling'));
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '10');
+    const stale9Done = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:finally:request', event => {
+        if (event.target.id === 'stale9') resolve();
+      });
+    }));
+    await page.locator('#stale9').click();
+    await stale9Done;
+    await settleFinished;
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '10');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 10');
+
+    // Overlapping lower-revision swap arriving during rev 12's swap delay is rejected.
+    const swap12Finished = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:finally:request', event => {
+        if (event.target.id === 'swap12') resolve();
+      });
+    }));
+    await page.locator('#swap12').click();
+    await page.waitForFunction(() => document.getElementById('assets-grid').classList.contains('htmx-swapping'));
+    const stale11Done = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('htmx:finally:request', event => {
+        if (event.target.id === 'stale11') resolve();
+      });
+    }));
+    await page.locator('#stale11').click();
+    await stale11Done;
+    await swap12Finished;
+    assert.equal(await grid.getAttribute('data-mero-grid-revision'), '12');
+    assert.equal(await grid.locator('[data-body]').textContent(), 'Revision 12');
 
     // Legacy data-inventory-revision grid advances on real innerHTML swap and rejects stale responses.
     await clickAndFinish('#legacy8');
