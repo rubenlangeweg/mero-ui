@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 · 29 November 2026
+
+- **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.
+- **Grid selection and focus hardening:** `data-mero-grid` now excludes `:disabled` row checkboxes (including rows inside `<fieldset disabled>`) from selection counts, select-all, and Clear; `edit-ID` / `delete-ID` row focus keys match opaque nonempty IDs (UUIDs, punctuation, and line breaks) by exact attribute value; and `data-mero-grid-focus` always clears its attribute once processed, skips disabled or unfocusable targets, and falls back to `data-mero-focus-fallback` then `data-grid-add`.
+- **Stale-response guard hardening:** `htmx:before:swap` checks HTTP error statuses before reading revision headers, safely handles blank, non-numeric, or malformed revision header/attribute values (preserving numeric `0`), resolves main-task targets safely, and keeps revisions server-rendered and atomic with `outerHTML` / `outerMorph` swaps.
+
 ## 1.0.0 · 27 November 2026
 
 - **Breaking:** removed the deprecated `data-mero-check-form` hook from `ui/mero-composition.js`. Use pure CSS `.mero-validator` + `.mero-validator-hint` for client constraint hints and `data-mero-form` for server-backed validation.
