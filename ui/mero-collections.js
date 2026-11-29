@@ -78,8 +78,15 @@
     const control = action === 'invalid' ? root.querySelector('[aria-invalid=true]') : [...root.querySelectorAll('[data-agenda-action]:not(:disabled)')].find(item => item.dataset.agendaAction === action);
     (control || root.querySelector('[data-agenda-action]:not(:disabled)'))?.focus();
   });
+  const pendingGridSwaps = new WeakMap();
+  const inPlaceGridSwaps = new Set(['innerHTML', 'innerMorph', 'outerMorph', 'outerSync', 'textContent', 'afterbegin', 'beforeend']);
+  function swapStyleOf(swapSpec) {
+    if (!swapSpec) return '';
+    if (typeof swapSpec === 'string') return swapSpec.trim().split(/\s+/)[0];
+    return typeof swapSpec.style === 'string' ? swapSpec.style : '';
+  }
   document.addEventListener('htmx:before:swap', event => {
-    const { ctx } = event.detail;
+    const { ctx, tasks } = event.detail;
     const target = typeof ctx.target === 'string' ? document.querySelector(ctx.target) : ctx.target;
     const status = ctx.response?.status;
     if (!target) return;
@@ -94,31 +101,47 @@
       if (status >= 400 && status !== 422) event.preventDefault();
       return;
     }
-    if (!target.matches?.(gridSelector)) return;
-    if (status >= 400 && status !== 409 && status !== 422) {
-      event.preventDefault();
-      return;
+    if (target.matches?.(gridSelector)) {
+      if (status >= 400 && status !== 409 && status !== 422) {
+        event.preventDefault();
+        return;
+      }
+      const revision = readRevisionHeader(ctx.response?.headers, target);
+      const currentRevision = currentGridRevision(target);
+      if (revision !== null && currentRevision !== null && revision < currentRevision) {
+        event.preventDefault();
+        return;
+      }
     }
-    const revision = readRevisionHeader(ctx.response?.headers, target);
-    const currentRevision = currentGridRevision(target);
-    if (revision !== null && currentRevision !== null && revision < currentRevision) {
-      event.preventDefault();
+    if (event.defaultPrevented || !Array.isArray(tasks)) return;
+    const updatedGrids = new Set();
+    for (const task of tasks) {
+      if (!inPlaceGridSwaps.has(swapStyleOf(task?.swapSpec))) continue;
+      const taskTarget = typeof task?.target === 'string' ? document.querySelector(task.target) : task?.target;
+      if (taskTarget?.matches?.(gridSelector)) updatedGrids.add(taskTarget);
     }
+    if (updatedGrids.size) pendingGridSwaps.set(ctx, updatedGrids);
   });
   document.addEventListener('htmx:after:swap', event => {
     const { ctx } = event.detail;
-    if (ctx.swap === 'none') return;
-    const target = typeof ctx.target === 'string' ? document.querySelector(ctx.target) : ctx.target;
-    if (!target?.isConnected || !target.matches?.(gridSelector)) return;
-    const revision = readRevisionHeader(ctx.response?.headers, target);
-    if (revision === null) return;
-    const currentRevision = currentGridRevision(target);
-    if (currentRevision !== null && revision <= currentRevision) return;
-    if (target.hasAttribute('data-mero-grid-revision') || target.hasAttribute('data-mero-grid-revision-header')) {
-      target.dataset.meroGridRevision = String(revision);
-    } else if (target.hasAttribute('data-inventory-revision')) {
-      target.dataset.inventoryRevision = String(revision);
+    const updatedGrids = pendingGridSwaps.get(ctx);
+    if (!updatedGrids) return;
+    pendingGridSwaps.delete(ctx);
+    for (const grid of updatedGrids) {
+      if (!grid.isConnected || !grid.matches?.(gridSelector)) continue;
+      const revision = readRevisionHeader(ctx.response?.headers, grid);
+      if (revision === null) continue;
+      const currentRevision = currentGridRevision(grid);
+      if (currentRevision !== null && revision <= currentRevision) continue;
+      if (grid.hasAttribute('data-mero-grid-revision') || grid.hasAttribute('data-mero-grid-revision-header')) {
+        grid.dataset.meroGridRevision = String(revision);
+      } else if (grid.hasAttribute('data-inventory-revision')) {
+        grid.dataset.inventoryRevision = String(revision);
+      }
     }
+  });
+  document.addEventListener('htmx:finally:swap', event => {
+    pendingGridSwaps.delete(event.detail.ctx);
   });
   document.addEventListener('htmx:finally:request', event => {
     const { ctx } = event.detail;
