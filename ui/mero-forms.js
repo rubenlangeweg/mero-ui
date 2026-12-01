@@ -58,12 +58,19 @@
 
   // Outcome of a request that was sent. The client-side expect check can only lower success to unknown,
   // and then the server's success message is not shown.
-  function serverOutcome(ctx) {
+  // The outcome the response states. Its Mero-Action-Message belongs to this outcome only.
+  function statedOutcome(ctx) {
     const status = ctx.response?.status ?? 0;
     const header = ctx.response?.headers.get("Mero-Action-Outcome");
     return outcomes.includes(header) ? header
       : status >= 200 && status < 300 ? "succeeded"
       : status >= 400 && status < 500 && status !== 408 ? "rejected" : "unknown";
+  }
+  // htmx sets the response when headers arrive, then reads the body. A timeout or abort during that
+  // read leaves ctx.text unset: the request was sent and its result never arrived, so it is unknown.
+  function serverOutcome(ctx) {
+    const state = statedOutcome(ctx);
+    return state === "succeeded" && ctx.text === undefined ? "unknown" : state;
   }
   function outcomeOf(ctx, owners) {
     const state = serverOutcome(ctx);
@@ -277,7 +284,7 @@
     }
     const state = outcomeOf(ctx, owners);
     const status = ctx.response?.status ?? 0;
-    const headerMessage = state === serverOutcome(ctx) && ctx.response?.headers.get("Mero-Action-Message") || null;
+    const headerMessage = state === statedOutcome(ctx) && ctx.response?.headers.get("Mero-Action-Message") || null;
     if (holder.isConnected) holder.dataset.meroActionState = state;
     const explicit = outcomes.includes(ctx.response?.headers.get("Mero-Action-Outcome"));
     let message = headerMessage;
@@ -381,7 +388,7 @@
     const status = ctx.response?.status ?? 0;
     const state = outcomeOf(ctx, [action]);
     const [fallbackKey, tone] = actionTones[state];
-    const headerMessage = state === serverOutcome(ctx) && ctx.response?.headers.get("Mero-Action-Message");
+    const headerMessage = state === statedOutcome(ctx) && ctx.response?.headers.get("Mero-Action-Message");
     const message = headerMessage || (state === "unknown" && unknownText([action])) || msg(fallbackKey);
     if (state === "unknown") {
       const panel = unknownPanel([action]);

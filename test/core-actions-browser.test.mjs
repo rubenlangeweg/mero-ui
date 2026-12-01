@@ -115,3 +115,40 @@ test("action buttons report pending, succeeded, rejected and unknown outcomes",
     assert.deepEqual(await page.evaluate(() => window.actionEvents.map(entry => entry.split(":").at(-1))), ["pending", "succeeded"]);
     assert.deepEqual(errors, []);
   });
+
+test("a 2xx whose body the timeout aborted is an unknown outcome, not a success",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const server = createApp();
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+    const base = "http://127.0.0.1:" + server.address().port;
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(base + "/preview/action-button");
+    await page.evaluate(() => {
+      // Headers arrive with 200; the body never finishes, so htmx's timeout aborts the read.
+      const fetch = window.fetch.bind(window);
+      window.fetch = (url, init) => String(url).includes("outcome=succeeded")
+        ? Promise.resolve(new Response(new ReadableStream({
+          start(controller) {
+            init.signal.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
+          },
+        }), { status: 200, headers: { "Content-Type": "text/html", "Mero-Action-Message": "Export restarted." } }))
+        : fetch(url, init);
+      const button = document.querySelector("[hx-post*=succeeded]");
+      button.setAttribute("hx-config", '{"timeout":200}');
+      window.htmx.process(button);
+    });
+    const retry = page.getByRole("button", { name: "Retry export" });
+    await retry.click();
+    await page.waitForFunction(() => document.querySelector("[hx-post*=succeeded]")
+      ?.matches("[data-mero-action-state=unknown], [data-mero-action-state=succeeded]"));
+    assert.equal(await retry.getAttribute("data-mero-action-state"), "unknown");
+    assert.notEqual(await retry.locator("xpath=following-sibling::*[@data-mero-action-status]").textContent(), "Export restarted.");
+    assert.deepEqual(errors, []);
+  });
