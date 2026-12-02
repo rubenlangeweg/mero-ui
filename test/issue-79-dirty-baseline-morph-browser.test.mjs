@@ -87,3 +87,98 @@ test("issue #79: data-mero-dirty baseline follows server defaults after a re-rea
     assert.equal(await applyDisabled(), false);
     assert.deepEqual(errors, []);
   });
+
+test("issue #79: only a swap that re-renders a dirty form rebases it, using normalized defaults and the same multi-select Reset baseline",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", err => errors.push(err.message));
+
+    const assets = {
+      "/mero.css": ["text/css", "ui/mero.css"],
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const form = (chip, id = "f") => `
+      <form id="${id}" data-mero-form data-mero-dirty hx-post="/save" hx-swap="none">
+        <input id="${id}-token" type="hidden" name="token" value="a">
+        <input id="${id}-volume" type="range" name="volume" aria-label="Volume">
+        <select id="${id}-plan" name="plan" aria-label="Plan">
+          <optgroup label="Retired" disabled><option value="old">Old</option></optgroup>
+          <option value="new">New</option>
+        </select>
+        <div id="${id}-tags" class="mero-multiselect" data-mero-multiselect data-mero-combo data-mero-multiselect-name="tags">
+          <ul id="${id}-chips" class="mero-tag-group mero-multiselect-chips" data-mero-multiselect-chips>
+            <li class="mero-chip" data-value="${chip}">${chip.toUpperCase()}<input type="hidden" name="tags" value="${chip}"><button type="button" aria-label="Remove" data-mero-multiselect-remove>×</button></li>
+          </ul>
+          <input role="combobox" aria-label="Tags" aria-expanded="false" aria-controls="${id}-tag-list">
+          <ul id="${id}-tag-list" role="listbox" hidden><li role="option" data-value="a">A</li><li role="option" data-value="b">B</li></ul>
+        </div>
+        <button id="${id}-save" type="submit" disabled>Save</button>
+      </form>`;
+    const html = `<!doctype html><html lang="en"><head>
+      <link rel="stylesheet" href="/mero.css">
+      <script src="/htmx.js"></script>
+      <script defer src="/mero.js"></script>
+      <script defer src="/mero-forms.js"></script>
+    </head><body><section id="area">${form("a")}</section><div id="fresh"></div></body></html>`;
+
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (assets[pathname]) {
+        const [contentType, file] = assets[pathname];
+        return route.fulfill({ contentType, body: await readFile(new URL(file, root)) });
+      }
+      if (pathname === "/notice") return route.fulfill({ contentType: "text/html", body: '<p class="notice">Someone else is editing.</p>' });
+      if (pathname === "/form-b") return route.fulfill({ contentType: "text/html", body: form("b") });
+      if (pathname === "/fresh") return route.fulfill({ contentType: "text/html", body: form("a", "g") });
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
+    const saveDisabled = (id = "f") => page.locator(`#${id}-save`).evaluate(button => button.disabled);
+    // Resolves after Mero's own after:settle listener has run.
+    const swap = (url, target, swapStyle) => page.evaluate(([url, target, swapStyle]) => new Promise(resolve => {
+      document.addEventListener("htmx:after:settle", () => resolve(), { once: true });
+      window.htmx.ajax("GET", url, { target, swap: swapStyle });
+    }), [url, target, swapStyle]);
+    assert.equal(await saveDisabled(), true, "an untouched form starts clean");
+
+    // A widget changes the hidden field; an append next to the form does not re-render it.
+    await page.evaluate(() => {
+      const token = document.getElementById("f-token");
+      token.value = "draft";
+      token.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await saveDisabled(), false);
+    await swap("/notice", "#area", "beforeend");
+    assert.equal(await saveDisabled(), false, "an unrelated append keeps the unsaved edit dirty");
+
+    // A morph of the form to the server's state rebases it: range and disabled-optgroup defaults stay clean.
+    await swap("/form-b", "#f", "outerMorph");
+    assert.equal(await page.evaluate(() => document.querySelector("#f-chips [data-value]")?.dataset.value), "b");
+    assert.equal(await page.evaluate(() => document.getElementById("f-token").value), "a");
+    assert.equal(await saveDisabled(), true, "the morphed form matches the server and is clean");
+
+    // Reset restores the same chips the dirty baseline acknowledges.
+    await page.evaluate(() => {
+      document.querySelector("#f-chips").replaceChildren();
+      document.getElementById("f").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await saveDisabled(), false);
+    await page.evaluate(() => document.getElementById("f").reset());
+    await page.waitForFunction(() => document.querySelector("#f-chips [data-value]")?.dataset.value === "b");
+    await page.waitForFunction(() => document.getElementById("f-save").disabled);
+
+    // A newly inserted form starts from its live values.
+    await swap("/fresh", "#fresh", "innerHTML");
+    assert.equal(await saveDisabled("g"), true, "a fresh form with a range input starts clean");
+    assert.deepEqual(errors, []);
+  });

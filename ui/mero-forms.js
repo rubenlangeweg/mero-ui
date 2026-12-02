@@ -457,25 +457,32 @@
     return { fields, multis, multiChips };
   }
 
-  // The server-rendered state of a form, which a swap or morph of the form may have changed.
+  // The server-rendered state of a form, which a swap or morph of the form may have changed. Detached copies
+  // reset to their defaults read them as the browser normalizes them (a range's midpoint, a select's first enabled option).
   function defaultsSnapshot(form) {
     const clearPwd = form.hasAttribute("data-mero-clear-passwords");
-    const fields = new Map();
-    for (const control of form.elements) {
-      if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) continue;
-      if (clearPwd && control.matches("input[type=password]")) continue;
-      if (control.matches("input[type=checkbox], input[type=radio]")) fields.set(control, control.defaultChecked);
-      else if (control.matches("select")) {
-        let chosen = [...control.options].filter(option => option.defaultSelected);
-        // A drop-down without a selected default shows its first enabled option.
-        if (!chosen.length && !control.multiple && control.size <= 1) chosen = [...control.options].filter(option => !option.disabled).slice(0, 1);
-        if (!control.multiple) chosen = chosen.slice(-1);
-        fields.set(control, chosen.map(option => option.value).join("\0"));
-      }
-      else fields.set(control, control.defaultValue);
+    const controls = [...form.elements].filter(control => !control.closest?.("[data-mero-multiselect]") && isTrackableField(control) &&
+      !(clearPwd && control.matches("input[type=password]")));
+    const probe = document.createElement("form");
+    const copies = controls.map(control => {
+      const copy = control.cloneNode(true);
+      copy.removeAttribute("form");
+      return copy;
+    });
+    probe.append(...copies);
+    probe.reset();
+    const fields = new Map(controls.map((control, index) => {
+      const copy = copies[index];
+      return [control, copy.matches("input[type=checkbox], input[type=radio]") ? copy.checked : copy.matches("select") ? selectSnapshot(copy) : copy.value];
+    }));
+    const multis = new Map();
+    const multiChips = new Map();
+    for (const multi of form.querySelectorAll("[data-mero-multiselect]")) {
+      multis.set(multi, multiSnapshot(multi));
+      const chips = lifecycle.captureMultiChips?.(multi);
+      if (chips) multiChips.set(multi, chips);
     }
-    const multis = new Map([...form.querySelectorAll("[data-mero-multiselect]")].map(multi => [multi, multiSnapshot(multi)]));
-    return { fields, multis };
+    return { fields, multis, multiChips };
   }
 
   function indexFormControls(form, names) {
@@ -668,14 +675,19 @@
     if (stateForms(event.target).length) setTimeout(() => updateForm(event.target));
   });
   // Swapped-in forms, and forms released after a request, which re-enables their submit buttons.
-  // A swap or morph of a whole dirty-tracked form moves its baseline to the new server-rendered defaults.
-  // The form's own request keeps its submitted snapshot, which mero:form-saved applies.
+  // A swap or morph that re-rendered a whole dirty-tracked form moves its baseline, and the multi-select
+  // Reset baseline, to the new server-rendered defaults. Forms the swap only sits next to keep theirs, and new
+  // forms start from their live values. The form's own request keeps its submitted snapshot (mero:form-saved).
   document.addEventListener("htmx:after:settle", event => {
     const source = event.detail.task?.sourceElement;
     const root = event.target;
+    const rendered = (event.detail.newContent ?? []).filter(node => node instanceof Element && node.isConnected);
     const forms = [...(root.matches?.("form[data-mero-dirty]") ? [root] : []), ...(root.querySelectorAll?.("form[data-mero-dirty]") ?? [])];
     for (const form of forms) {
-      if (source !== form && source?.form !== form) formBaselines.set(form, defaultsSnapshot(form));
+      if (!formBaselines.has(form) || source === form || source?.form === form || !rendered.some(node => node.contains(form))) continue;
+      const snapshot = defaultsSnapshot(form);
+      formBaselines.set(form, snapshot);
+      for (const [multi, chips] of snapshot.multiChips) lifecycle.setMultiBaseline?.(multi, chips);
     }
     initForms(root);
   });
