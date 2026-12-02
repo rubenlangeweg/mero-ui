@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`MeroUI.selectTab(tab, { focus, silent })`:** host scripts can now select a `[data-mero-tabs]` tab programmatically, for example to restore the open tab after a swap or follow a deep link, instead of writing `aria-selected` themselves or calling `tab.click()`. It runs the same path as a person choosing the tab, fires `mero:tab` only when the selection changed and `silent` is not set, moves focus when `focus` is set, and returns whether the selection changed (`false` for disabled tabs and tabs outside `[data-mero-tabs]`).
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

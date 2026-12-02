@@ -244,7 +244,7 @@
     return [...list.querySelectorAll(tabSelector)].filter(tab => tab.closest('[role="tablist"]') === list);
   }
 
-  function selectTab(tab) {
+  function setTab(tab) {
     const list = tab.closest('[role="tablist"]');
     if (!list || disabled(tab)) return false;
     const changed = tab.getAttribute("aria-selected") !== "true";
@@ -258,11 +258,19 @@
     return changed;
   }
 
-  // A person chose the tab. initTabs calls selectTab directly, so nothing fires at init.
-  function chooseTab(tab, focus) {
-    if (selectTab(tab)) tab.dispatchEvent(new CustomEvent("mero:tab", { bubbles: true, detail: { tab, panel: element(tab.getAttribute("aria-controls")) } }));
+  // A person chose the tab. initTabs calls setTab directly, so nothing fires at init.
+  function chooseTab(tab, focus, silent = false) {
+    const changed = setTab(tab);
+    if (changed && !silent) tab.dispatchEvent(new CustomEvent("mero:tab", { bubbles: true, detail: { tab, panel: element(tab.getAttribute("aria-controls")) } }));
     // Focus last, and only if a listener left this tab selected: a focus handler can select another tab.
     if (focus && tab.getAttribute("aria-selected") === "true") tab.focus();
+    return changed;
+  }
+
+  // A host script chooses a tab the way a person would, without a synthetic click.
+  function selectTab(tab, { focus = false, silent = false } = {}) {
+    if (!(tab instanceof Element) || !tab.matches(tabSelector) || !tab.closest("[data-mero-tabs]") || disabled(tab)) return false;
+    return chooseTab(tab, focus, silent);
   }
 
   function initTabs(root) {
@@ -273,7 +281,7 @@
       const active = tabs.find(tab => tab.getAttribute("aria-selected") === "true" && !disabled(tab));
       const first = active ?? tabs.find(tab => !disabled(tab));
       component.toggleAttribute("data-mero-tabs-ready", Boolean(first));
-      if (first) selectTab(first);
+      if (first) setTab(first);
     }
   }
 
@@ -1455,5 +1463,5 @@
     });
   }
 
-  window.MeroUI = Object.freeze({ open, close, toast, init, cleanup, configure });
+  window.MeroUI = Object.freeze({ open, close, toast, init, cleanup, configure, selectTab });
 })();
