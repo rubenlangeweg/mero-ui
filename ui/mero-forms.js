@@ -750,11 +750,6 @@
   // The swapping request's own form keeps its submitted snapshot (mero:form-saved).
   const swapDefaults = new WeakMap();
   const chipList = multi => multi.querySelector("[data-mero-multiselect-chips]");
-  const multiEdits = new WeakMap();
-  for (const type of ["input", "change"]) document.addEventListener(type, event => {
-    const multi = event.target.closest?.("[data-mero-multiselect]");
-    if (multi) multiEdits.set(multi, (multiEdits.get(multi) ?? 0) + 1);
-  }, true);
   document.addEventListener("htmx:before:swap", event => {
     const { ctx, tasks } = event.detail;
     const source = ctx.sourceElement;
@@ -765,10 +760,15 @@
       const snapshot = defaultsSnapshot(form);
       snapshot.lists = new Map([...snapshot.multis.keys()].map(multi => [multi, chipList(multi)]));
       snapshot.rows = reorderIds(form);
-      snapshot.edits = new Map([...snapshot.multis.keys()].map(multi => [multi, multiEdits.get(multi) ?? 0]));
       before.set(form, snapshot);
     }
     for (const task of tasks) swapDefaults.set(task, before);
+  });
+  // The chips as the swap rendered them, before the person can edit them again.
+  document.addEventListener("htmx:before:settle", event => {
+    for (const [, before] of swapDefaults.get(event.detail.task) ?? []) {
+      before.rendered = new Map([...before.multis.keys()].filter(multi => multi.isConnected).map(multi => [multi, [multiSnapshot(multi), chipList(multi), lifecycle.captureMultiChips?.(multi)]]));
+    }
   });
   document.addEventListener("htmx:after:settle", event => {
     for (const [form, before] of swapDefaults.get(event.detail.task) ?? []) {
@@ -782,10 +782,14 @@
       for (const [list, ids] of reorderIds(form)) {
         if (before.rows.get(list)?.join("\0") === ids.join("\0") && previous.order.has(list)) snapshot.order.set(list, previous.order.get(list));
       }
-      for (const [multi, value] of snapshot.multis) {
-        // Chips the user changed while the swap was pending are a draft, not the server's defaults.
-        const rendered = before.multis.get(multi) !== value || before.lists.get(multi) !== chipList(multi);
-        if (rendered && (multiEdits.get(multi) ?? 0) === before.edits.get(multi)) continue;
+      // A multiselect the swap re-rendered rebases on the chips it rendered; later edits stay a draft.
+      for (const [multi] of snapshot.multis) {
+        const [value, list, chips] = before.rendered?.get(multi) ?? [];
+        if (list && (before.multis.get(multi) !== value || before.lists.get(multi) !== list)) {
+          snapshot.multis.set(multi, value);
+          if (chips) snapshot.multiChips.set(multi, chips); else snapshot.multiChips.delete(multi);
+          continue;
+        }
         snapshot.multiChips.delete(multi);
         if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
       }

@@ -164,6 +164,7 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       if (pathname === "/form-v") return route.fulfill({ contentType: "text/html", body: form("b", "v", "", { chipsAttr: "data-veto" }) });
       if (pathname === "/reject") return route.fulfill({ status: 422, contentType: "text/html", body: rejectForm("x", "t-retry") });
       if (pathname === "/form-x") return route.fulfill({ contentType: "text/html", body: form("a", "x") });
+      if (pathname === "/form-u") return route.fulfill({ contentType: "text/html", body: form("b", "u") });
       if (pathname === "/fresh") return route.fulfill({ contentType: "text/html", body: form("a", "g") });
       return route.fulfill({ status: 404, body: "" });
     });
@@ -324,6 +325,18 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
     assert.equal(await saveDisabled("u"), false, "a chip edit made mid-swap stays unsaved");
     await page.evaluate(() => HTMLFormElement.prototype.reset.call(document.getElementById("u")));
     await page.waitForFunction(() => document.querySelector("#u-chips [data-value]")?.dataset.value === "a");
+    // A morph that renders new chips rebases on them even when the person edits before settle.
+    await page.evaluate(() => document.addEventListener("htmx:before:settle", () => {
+      const chips = document.getElementById("u-chips");
+      chips.replaceChildren();
+      chips.closest("[data-mero-multiselect]").querySelector("[role=combobox]").dispatchEvent(new Event("change", { bubbles: true }));
+    }, { once: true }));
+    await swap("/form-u", "#u", "outerMorph");
+    await page.evaluate(() => document.getElementById("u").dispatchEvent(new Event("change", { bubbles: true })));
+    assert.equal(await saveDisabled("u"), false, "an edit made after the morph rendered its chips stays unsaved");
+    await page.evaluate(() => HTMLFormElement.prototype.reset.call(document.getElementById("u")));
+    await page.waitForFunction(() => document.querySelector("#u-chips [data-value]")?.dataset.value === "b");
+    await page.waitForFunction(() => document.getElementById("u-save").disabled);
 
     // A newly inserted form starts from its live values.
     await swap("/fresh", "#fresh", "innerHTML");
