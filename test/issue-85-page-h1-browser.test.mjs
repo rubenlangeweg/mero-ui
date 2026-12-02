@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { components } from "../site/catalog.mjs";
 import { selectVariant } from "../site/examples.mjs";
+import { createApp } from "../server.mjs";
 
 const root = new URL("../", import.meta.url);
 const playwright = await import(browserConfig.playwrightModule || "playwright").catch(error => {
@@ -58,6 +59,30 @@ test("issue #85: each App Layout arrangement gives the page one h1, in the heade
         // A title the header bar keeps beside a Page Header is not a heading of any level.
         const barHeadings = await page.locator(".mero-ws-shell-main > header:not(.mero-page-head)").evaluate(bar => bar.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]").length);
         assert.equal(barHeadings, inPageHeader ? 0 : 1, `${label} header bar heading count`);
+      }
+    }
+  });
+
+test("issue #85: the catalog page and standalone preview of each App Layout arrangement keep one h1",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const server = createApp();
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(8000);
+    const base = "http://127.0.0.1:" + server.address().port;
+    for (const [id, query, name] of [
+      ["app-layout", "", "App Layout"],
+      ["app-layout", "?variant=Page%20Header%20in%20content", "App Layout"],
+      ["sidebar", "", "Sidebar"],
+    ]) {
+      for (const route of [`/components/${id}${query}`, `/preview/${id}${query}`]) {
+        await page.goto(base + route);
+        // Count every h1 in the document, including visually hidden ones assistive technology still reads.
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("h1")].map(h1 => h1.textContent.trim())), [name], route);
       }
     }
   });

@@ -95,6 +95,11 @@ function nav(label, links = navLinks) {
   return `<nav aria-label="${label}">${links.map(([text, href]) => `<a href="${href}">${text}</a>`).join("")}</nav>`;
 }
 
+// The catalog shows a shell under its own page h1, so its preview demotes the template's h1 to h2.
+function shellExample(item) {
+  return { ...item, demo: item.code.replace(/<(\/?)h1\b/g, "<$1h2") };
+}
+
 // The page has one h1: the header bar's title, or a Page Header in the content when pageHeader is set.
 function appLayout(sidebarOnly = false, pageHeader = false) {
   const title = sidebarOnly ? "Workspace" : "Release room";
@@ -209,16 +214,16 @@ export const groups = [
     component("joined-filter", "Joined Filter", "Search and filter releases with one server request.", joinedFilter),
   ]},
   { name: "Workspace navigation", items: [
-    {
+    shellExample({
       ...component("app-layout","App Layout","A responsive workspace with a sidebar, content area and mobile navigation drawer.",appLayout(),"Give each page one h1 and decide where it lives: in the header bar at the top of the content, as here, or in a Page Header in the content, as in the Page Header in content variant, but not both. A title in the header bar is the h1 only when the page has no Page Header. The sidebar's workspace name is not a heading, because the sidebar is hidden at narrow widths."),
-      variants: [{
+      variants: [shellExample({
         name: "Page Header in content",
         description: "Open the content with a Page Header that holds the page's h1, its description and actions.",
-        demo: appLayout(false, true),
+        code: appLayout(false, true),
         notes: "When the content starts with a Page Header, its h1 is the page title. A title the header bar still shows is plain text, such as strong, not a heading, so the page keeps one h1.",
-      }],
-    },
-    component("sidebar","Sidebar","Navigate the workspace from a side rail that becomes a drawer at narrow widths.",appLayout(true)),
+      })],
+    }),
+    shellExample(component("sidebar","Sidebar","Navigate the workspace from a side rail that becomes a drawer at narrow widths.",appLayout(true))),
     component("navbar","Navbar","Place the workspace name and destinations in a wrapping top bar.",`<header class="mero-ws-navbar"><strong>Studio North</strong>${nav("Primary navigation")}</header>`),
     component("command","Command","Search local destinations and actions, then use the arrows and Enter to execute.",command,"Built on core dialog[data-mero-command] with local data-mero-combo filtering. Click the trigger or press Cmd/Ctrl K. Escape closes the results, then the dialog, and returns focus to where you were working."),
     component("context-menu","Context Menu","Open item actions with the visible button, a secondary click, or Shift F10.",contextMenu),
