@@ -227,6 +227,7 @@
   const savingDialog = dialog => dialogLocks.has(dialog);
   // mero.js asks before a backdrop click closes a dialog.
   lifecycle.dialogSaving = savingDialog;
+  const saveLocked = control => control.matches("[data-mero-close]") && savingDialog(control.closest("dialog"));
   // Nor may close controls swapped in while locked.
   document.addEventListener("click", event => {
     const closer = event.target.closest?.("[data-mero-close]");
@@ -607,14 +608,15 @@
       branch.hidden = !show;
       if (branch.hasAttribute("data-mero-show-when-keep-enabled")) continue;
       if (branch.tagName === "FIELDSET") {
-        if (branch.disabled !== !show) {
+        // A saving dialog's close controls stay locked; its release re-applies the branch.
+        if (branch.disabled !== !show && !(show && [...branch.querySelectorAll("[data-mero-close]")].some(saveLocked))) {
           branch.disabled = !show;
           for (const control of branch.elements) if (names.has(control.name)) cache.delete(control.name);
         }
       } else {
         for (const control of branch.querySelectorAll("input, select, textarea, button")) {
           if (!show && !control.disabled) { control.disabled = true; disabledByBranch.add(control); if (names.has(control.name)) cache.delete(control.name); }
-          else if (show && disabledByBranch.delete(control)) { control.disabled = false; if (names.has(control.name)) cache.delete(control.name); }
+          else if (show && !saveLocked(control) && disabledByBranch.delete(control)) { control.disabled = false; if (names.has(control.name)) cache.delete(control.name); }
         }
       }
     }
@@ -627,7 +629,7 @@
       if (!requesting.has(form)) {
         for (const button of form.querySelectorAll("button:not([type]), [type=submit], [type=image]")) {
           // The dialog lock keeps close controls disabled until its last request settles.
-          if (!button.closest("[data-mero-show-when][hidden]") && !(button.matches("[data-mero-close]") && savingDialog(button.closest("dialog")))) button.disabled = !dirty;
+          if (!button.closest("[data-mero-show-when][hidden]") && !saveLocked(button)) button.disabled = !dirty;
         }
       }
       const previous = dirtyStates.get(form);

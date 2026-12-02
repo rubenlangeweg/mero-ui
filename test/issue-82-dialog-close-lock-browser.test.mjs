@@ -237,6 +237,8 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
         <form id="form-c" data-mero-form data-mero-dirty hx-post="/save-c" hx-swap="none">
           <input id="c-input" name="c" value="1" aria-label="C"><p data-mero-form-error hidden></p>
           <button id="save-close-c" data-mero-close disabled>Save C and close</button>
+          <select id="c-mode" name="mode" aria-label="Mode"><option value="a">a</option><option value="b">b</option></select>
+          <div data-mero-show-when="mode=b" hidden><button id="branch-close" type="button" data-mero-close>Done</button></div>
         </form>
       </dialog>
     </body></html>`;
@@ -304,6 +306,14 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     await settled("b");
     assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), false);
     await page.locator("#c-input").fill("1");
+    // A branch revealed mid-save keeps its close control locked, then follows the branch on release.
+    await submit("b");
+    await page.locator("#c-mode").selectOption("b");
+    assert.equal(await page.locator("#branch-close").evaluate(button => button.disabled), true, "a revealed branch does not unlock its close control mid-save");
+    release.b();
+    await settled("b");
+    assert.equal(await page.locator("#branch-close").evaluate(button => button.disabled), false);
+    await page.locator("#c-mode").selectOption("a");
 
     // A close queued for one opening does not close the dialog after the host closes and reopens it.
     await submit("a");
