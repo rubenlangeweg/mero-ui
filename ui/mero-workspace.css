@@ -67,7 +67,7 @@
 .mero-ws-shell nav a,.mero-ws-navbar a,.mero-ws-mega nav a,.mero-ws-fab a,.mero-ws-dock a { padding:.35rem .55rem; border-radius:.4rem; text-decoration:none; color:var(--mero-muted); }
 .mero-ws-shell nav a:hover,.mero-ws-navbar a:hover,.mero-ws-fab a:hover,.mero-ws-mega nav a:hover,.mero-ws-dock a:hover { color:var(--mero-text); background:var(--mero-hover); }
 .mero-ws-shell-main { min-width:0; padding:1.25rem; display:grid; gap:1rem; align-content:start; }
-.mero-ws-shell h2,.mero-ws-split h2,.mero-ws-wizard h2 { margin:.1rem 0 .5rem; font-size:1.18rem; font-weight:630; letter-spacing:-.035em; }
+.mero-ws-shell-main>header>h1,.mero-ws-shell h2,.mero-ws-split h2,.mero-ws-wizard h2 { margin:.1rem 0 .5rem; font-size:1.18rem; font-weight:630; letter-spacing:-.035em; }
 .mero-ws-shell-main>a { justify-self:start; }
 /* Following the skip link focuses this region. Draw its keyboard ring inside, where the shell's overflow clip cannot cut it. */
 .mero-ws-shell-main:focus-visible { outline-offset:-6px; }

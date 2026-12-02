@@ -97,15 +97,22 @@ function nav(label, links = navLinks) {
 
 const skipLinkNotes = "Keep the mero-skip-link as the shell's first focusable element so keyboard users can pass the navigation. It stays hidden until it receives keyboard focus. Its href names the id of the content region, which has tabindex=\"-1\" so following the link moves focus there. When the shell is the whole page, make that region the page's main element, keeping its id and tabindex. To localise the label, change the link text in your template, for example to Naar inhoud; Mero adds no text of its own.";
 
-function appLayout(sidebarOnly = false) {
+// The page has one h1: the header bar's title, or a Page Header in the content when pageHeader is set.
+function appLayout(sidebarOnly = false, pageHeader = false) {
+  const title = sidebarOnly ? "Workspace" : "Release room";
+  const content = pageHeader ? `<header><small>Studio North</small><strong>${title}</strong></header>
+    <header class="mero-page-head">
+      <div><h1>Spring collection</h1><p>Photography approved · 12 products</p></div>
+      <div class="mero-page-head-actions"><a class="${primaryClass}" href="/layouts/dashboard?view=inventory">Open inventory</a></div>
+    </header>` : `<header><small>Studio North</small><h1>${title}</h1></header>
+    <div class="mero-ws-summary"><span class="mero-ws-dot"></span><div><strong>Spring collection</strong><small>Photography approved</small></div></div>
+    <a class="mero-link" href="/layouts/dashboard?view=inventory">Open inventory →</a>`;
   return `<section class="mero-ws-shell" data-mero-ws-shell aria-label="Studio workspace">
   <a class="mero-skip-link" href="#workspace-main">Skip to content</a>
   <aside class="mero-ws-side"><strong>Studio North</strong>${nav("Workspace sidebar")}</aside>
   <div class="mero-ws-shell-main" id="workspace-main" tabindex="-1">
     <button class="${actionClass} mero-ws-mobile-nav" type="button" data-mero-ws-open>Open navigation</button>
-    <header><small>Studio North</small><h2>${sidebarOnly ? "Workspace" : "Release room"}</h2></header>
-    <div class="mero-ws-summary"><span class="mero-ws-dot"></span><div><strong>Spring collection</strong><small>Photography approved</small></div></div>
-    <a class="mero-link" href="/layouts/dashboard?view=inventory">Open inventory →</a>
+    ${content}
   </div>
   <dialog class="mero-dialog mero-ws-drawer" aria-label="Workspace navigation"><div class="mero-dialog-body">
     <button class="${actionClass}" type="button" data-mero-close autofocus>Close navigation</button>
@@ -205,7 +212,15 @@ export const groups = [
     component("joined-filter", "Joined Filter", "Search and filter releases with one server request.", joinedFilter),
   ]},
   { name: "Workspace navigation", items: [
-    component("app-layout","App Layout","A responsive workspace with a sidebar, content area and mobile navigation drawer.",appLayout(),skipLinkNotes),
+    {
+      ...component("app-layout","App Layout","A responsive workspace with a sidebar, content area and mobile navigation drawer.",appLayout(),"Give each page one h1 and decide where it lives: in the header bar at the top of the content, as here, or in a Page Header in the content, as in the Page Header in content variant, but not both. A title in the header bar is the h1 only when the page has no Page Header. The sidebar's workspace name is not a heading, because the sidebar is hidden at narrow widths." + " " + skipLinkNotes),
+      variants: [{
+        name: "Page Header in content",
+        description: "Open the content with a Page Header that holds the page's h1, its description and actions.",
+        demo: appLayout(false, true),
+        notes: "When the content starts with a Page Header, its h1 is the page title. A title the header bar still shows is plain text, such as strong, not a heading, so the page keeps one h1.",
+      }],
+    },
     component("sidebar","Sidebar","Navigate the workspace from a side rail that becomes a drawer at narrow widths.",appLayout(true),skipLinkNotes),
     component("navbar","Navbar","Place the workspace name and destinations in a wrapping top bar.",`<header class="mero-ws-navbar"><strong>Studio North</strong>${nav("Primary navigation")}</header>`),
     component("command","Command","Search local destinations and actions, then use the arrows and Enter to execute.",command,"Built on core dialog[data-mero-command] with local data-mero-combo filtering. Click the trigger or press Cmd/Ctrl K. Escape closes the results, then the dialog, and returns focus to where you were working."),
