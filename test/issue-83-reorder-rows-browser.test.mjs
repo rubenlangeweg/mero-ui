@@ -261,3 +261,51 @@ test("issue #83 review: a move makes a data-mero-dirty form dirty and waits whil
     assert.equal(await saveDisabled(), false);
     assert.deepEqual(errors, []);
   });
+
+test("issue #83 review: dirty order is tracked per list and includes rows the server adds",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const tab = await browser.newPage({ reducedMotion: "reduce" });
+    tab.setDefaultTimeout(5000);
+    const errors = [];
+    tab.on("pageerror", error => errors.push(error.message));
+    const row = (list, id) => `<tr data-mero-reorder-id="${id}"><th scope="row"><button type="button" id="${list}-${id}">${id}</button><input type="hidden" name="${list}" value="${id}"></th></tr>`;
+    const body = `<form data-mero-dirty>${["one", "two"].map(list => `<table><tbody id="${list}" data-mero-reorder>${row(list, "a")}${row(list, "b")}</tbody></table>`).join("")}<button id="save">Save</button></form>`;
+    await tab.route("http://mero.test/**", async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: page(body).replace("<link", '<script defer src="/mero-forms.js"></script><link') });
+      if (url.pathname === "/mero.css") return route.fulfill({ contentType: "text/css", body: await readFile(new URL("ui/mero.css", root)) });
+      if (/^\/mero(-collections|-forms)?\.js$/.test(url.pathname)) return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL("ui" + url.pathname, root)) });
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await tab.goto("http://mero.test/");
+    const saveDisabled = () => tab.evaluate(() => document.querySelector("#save").disabled);
+    assert.equal(await saveDisabled(), true);
+
+    // Removing a row whose ID another list shares is not a reorder.
+    await tab.evaluate(() => {
+      document.querySelector('#one [data-mero-reorder-id="a"]').remove();
+      window.MeroUI.init(document.querySelector("#one"));
+    });
+    assert.equal(await saveDisabled(), true);
+
+    // A row the server adds is clean where it arrives; moving it is a change and moving it back is not.
+    await tab.evaluate(() => {
+      const added = document.querySelector('#two [data-mero-reorder-id="b"]').cloneNode(true);
+      added.dataset.meroReorderId = "c";
+      added.querySelector("button").id = "two-c";
+      added.querySelector("input").value = "c";
+      document.querySelector("#two").append(added);
+      window.MeroUI.init(added);
+    });
+    assert.equal(await saveDisabled(), true);
+    await tab.focus("#two-c");
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await tab.evaluate(() => [...document.querySelectorAll("#two > tr")].map(row => row.dataset.meroReorderId).join(",")), "a,c,b");
+    assert.equal(await saveDisabled(), false);
+    await tab.keyboard.press("Alt+ArrowDown");
+    assert.equal(await saveDisabled(), true);
+    assert.deepEqual(errors, []);
+  });
