@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Dialog close lock while saving:** while a `data-mero-form` request inside a dialog is pending, `ui/mero-forms.js` disables the dialog's `[data-mero-close]` buttons and ignores Escape (keydown and the native `cancel` event), and `ui/mero.js` skips the backdrop light-dismiss. All of these come back in the same `htmx:finally:request` release that re-enables the submit buttons, so a dialog can no longer be dismissed mid-save.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

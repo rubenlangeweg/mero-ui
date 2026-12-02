@@ -765,7 +765,9 @@
 
   document.addEventListener("pointerdown", event => {
     const target = event.target;
-    if (target instanceof HTMLDialogElement && handlesDialog(target)) pointerStarts.set(target, outsideDialog(event, target));
+    // A dialog whose data-mero-form request is pending (aria-busy) keeps its backdrop click.
+    const saving = target instanceof HTMLDialogElement && [...target.querySelectorAll("form[data-mero-form][aria-busy='true']")].some(form => form.closest("dialog") === target);
+    if (target instanceof HTMLDialogElement && handlesDialog(target)) pointerStarts.set(target, outsideDialog(event, target) && !saving);
     if (target.closest?.("[data-mero-combo] [role='option']")) event.preventDefault();
   });
 

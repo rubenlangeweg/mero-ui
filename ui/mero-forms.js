@@ -183,9 +183,13 @@
     const activeEl = document.activeElement;
     const displacedFocus = activeEl && inertNodes.some(node => node === activeEl || node.contains(activeEl)) ? activeEl : null;
     const submitter = ctx.request.submitter?.form === form ? ctx.request.submitter : null;
-    requesting.set(form, { buttons, inertNodes, displacedFocus, ctx, owners: [submitter, form] });
     form.setAttribute("aria-busy", "true");
     buttons.forEach((button) => { button.disabled = true; });
+    // Closing the dialog mid-save would hide the answer: lock its own close buttons until the request settles.
+    const dialog = form.closest("dialog");
+    const closers = dialog ? [...dialog.querySelectorAll("[data-mero-close]")].filter(closer => closer.closest("dialog") === dialog && "disabled" in closer && !closer.disabled) : [];
+    closers.forEach((closer) => { closer.disabled = true; });
+    requesting.set(form, { buttons: [...buttons, ...closers], inertNodes, displacedFocus, ctx, owners: [submitter, form] });
     inertNodes.forEach((node) => { node.inert = true; lockedControls.add(node); });
     clearFormError(form);
     const panel = unknownPanel([submitter, form]);
@@ -193,6 +197,19 @@
     (submitter ?? form).dataset.meroActionState = "pending";
     form.dispatchEvent(new CustomEvent("mero:action", { bubbles: true, detail: { state: "pending", source: form, id: form.id || null } }));
   });
+
+  // Escape must not dismiss a dialog whose data-mero-form request is pending. Cancelling keydown stops
+  // the close request even when the browser no longer lets the cancel event be cancelled.
+  const savingDialog = dialog => dialog instanceof HTMLDialogElement &&
+    [...dialog.querySelectorAll(formSelector)].some(form => requesting.has(form) && form.closest("dialog") === dialog);
+  document.addEventListener("cancel", event => {
+    if (savingDialog(event.target)) event.preventDefault();
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const dialog = event.target.closest?.("dialog[open]") ?? [...document.querySelectorAll("dialog:modal")].pop();
+    if (savingDialog(dialog)) event.preventDefault();
+  }, true);
 
   // Decide before htmx applies HX-Trigger: a response that is not a confirmed
   // success must never close the dialog or announce "saved".
