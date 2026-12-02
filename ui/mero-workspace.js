@@ -539,10 +539,12 @@
   });
   document.addEventListener("htmx:before:request", event => {
     const form = event.target.closest?.("[data-mero-ws-upload]");
-    if (form) uploadFiles.set(event.detail.ctx, form.elements.photo.files[0]);
+    if (form) uploadFiles.set(event.detail.ctx, uploadFile(form));
   });
+  // Any file input, whatever its name.
+  function uploadFile(form) { return form.querySelector('input[type="file"]')?.files[0]; }
   function staleUpload(form, ctx) {
-    return form.matches("[data-mero-ws-upload]") && uploadFiles.has(ctx) && form.elements.photo.files[0] !== uploadFiles.get(ctx);
+    return form.matches("[data-mero-ws-upload]") && uploadFiles.has(ctx) && uploadFile(form) !== uploadFiles.get(ctx);
   }
   document.addEventListener("htmx:before:swap", event => {
     const { ctx } = event.detail;

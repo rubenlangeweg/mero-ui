@@ -1,0 +1,135 @@
+import { browserConfig } from "../scripts/browser-config.mjs";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const root = new URL("../", import.meta.url);
+const playwright = await import(browserConfig.playwrightModule || "playwright").catch(error => {
+  if (error.code === "ERR_MODULE_NOT_FOUND" && !browserConfig.playwrightModule) return null;
+  throw error;
+});
+
+test("issue #86: core File Input and Drop Zone echo and accept files whatever the input's name",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    const assets = { "/mero.css": ["text/css", "ui/mero.css"], "/mero.js": ["text/javascript", "ui/mero.js"] };
+    const html = `<!doctype html><html lang="en"><head>
+      <link rel="stylesheet" href="/mero.css"><script defer src="/mero.js"></script>
+    </head><body>
+      <form method="post" enctype="multipart/form-data" action="/import">
+        <div class="mero-field">
+          <label class="mero-label" for="logo">Favicon</label>
+          <input class="mero-file" id="logo" name="favicon" type="file" accept="image/png" aria-describedby="logo-hint">
+          <p class="mero-description" id="logo-hint">PNG, 512 px.</p>
+          <span data-mero-file-name aria-live="polite"></span>
+        </div>
+        <div class="mero-field">
+          <label class="mero-label" for="sheet">Import</label>
+          <div class="mero-drop-zone" id="zone" data-mero-drop>
+            <input class="mero-file" id="sheet" name="import" type="file" multiple>
+            <p aria-hidden="true"><strong>Drop CSV files here</strong></p>
+            <span id="echo" data-mero-file-name aria-live="polite"></span>
+          </div>
+        </div>
+        <button class="mero-button" type="reset">Reset</button>
+      </form>
+    </body></html>`;
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      const asset = assets[pathname];
+      if (!asset) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ contentType: asset[0], body: await readFile(new URL(asset[1], root), "utf8") });
+    });
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => window.MeroUI);
+
+    const file = name => ({ name, mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") });
+    await page.locator("#logo").setInputFiles({ name: "favicon.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
+    assert.equal(await page.locator(".mero-field").first().locator("[data-mero-file-name]").textContent(), "favicon.png");
+
+    await page.locator("#sheet").setInputFiles(file("first.csv"));
+    assert.equal(await page.locator("#echo").textContent(), "first.csv");
+
+    const dragging = () => page.locator("#zone").evaluate(zone => zone.hasAttribute("data-dragging"));
+    const fire = (type, names = []) => page.locator("#zone strong").evaluate((target, [type, names]) => {
+      const transfer = new DataTransfer();
+      for (const name of names) transfer.items.add(new File(["a,b\n"], name, { type: "text/csv" }));
+      const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, [type, names]);
+
+    assert.equal(await fire("dragenter", ["a.csv"]), true, "dragenter with files is accepted");
+    assert.equal(await dragging(), true);
+    assert.equal(await fire("dragover", ["a.csv"]), true, "dragover with files allows the drop");
+    await page.locator("#zone").evaluate(zone => zone.dispatchEvent(new DragEvent("dragleave", { bubbles: true, relatedTarget: document.body })));
+    assert.equal(await dragging(), false, "leaving the zone clears data-dragging");
+
+    await fire("dragenter", ["a.csv"]);
+    const changes = page.locator("#sheet").evaluate(input => new Promise(resolve => input.addEventListener("change", () => resolve(true), { once: true })));
+    assert.equal(await fire("drop", ["orders.csv", "returns.csv"]), true, "the zone takes the drop instead of the browser");
+    assert.equal(await changes, true, "a drop fires change on the input");
+    assert.equal(await dragging(), false);
+    assert.deepEqual(await page.locator("#sheet").evaluate(input => Array.from(input.files, file => file.name)), ["orders.csv", "returns.csv"]);
+    assert.equal(await page.locator("#echo").textContent(), "orders.csv, returns.csv");
+
+    const sent = await page.evaluate(() => new FormData(document.querySelector("form")).getAll("import").map(file => file.name));
+    assert.deepEqual(sent, ["orders.csv", "returns.csv"], "the dropped files submit under the input's own name");
+
+    await page.getByRole("button", { name: "Reset" }).click();
+    await page.waitForFunction(() => document.querySelector("#echo").textContent === "");
+    assert.equal(await page.locator("#echo").isVisible(), false, "an empty echo is hidden");
+
+    assert.deepEqual(errors, []);
+  });
+
+test("issue #86: the workspace upload form works when its file input is not named photo",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    const assets = {
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-workspace.js": ["text/javascript", "ui/mero-workspace.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <script src="/htmx.js"></script><script defer src="/mero.js"></script><script defer src="/mero-workspace.js"></script>
+    </head><body>
+      <form method="post" enctype="multipart/form-data" hx-post="/upload" hx-encoding="multipart/form-data" hx-target="find output" data-mero-ws-upload>
+        <label class="mero-ws-drop"><input name="attachment" type="file" aria-label="Attachment"></label>
+        <span class="mero-ws-file-name"></span>
+        <button type="submit">Upload</button>
+        <output></output>
+      </form>
+    </body></html>`;
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (pathname === "/upload") return route.fulfill({ contentType: "text/html", body: "notes.pdf received" });
+      const asset = assets[pathname];
+      if (!asset) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ contentType: asset[0], body: await readFile(new URL(asset[1], root), "utf8") });
+    });
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => window.MeroUI && window.htmx);
+
+    await page.locator('input[type="file"]').setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+    assert.equal(await page.locator(".mero-ws-file-name").textContent(), "notes.pdf");
+    await page.getByRole("button", { name: "Upload" }).click();
+    await page.locator("output").filter({ hasText: "notes.pdf received" }).waitFor();
+    assert.deepEqual(errors, []);
+  });
