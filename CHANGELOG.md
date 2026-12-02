@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **One h1 per page in app shells:** the App Layout and Sidebar templates now make the header bar's title the page's `h1` (it was an `h2`), and App Layout gains a **Page Header in content** variant where Page Header holds the `h1` and the header bar's title is plain text. The App Layout and Page Header docs state the rule: the page's `h1` lives in the header bar or in Page Header, not both.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.
