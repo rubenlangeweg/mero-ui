@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Host widget lock:** added `data-mero-lock` for `ui/mero-forms.js`. Put it on the wrapper of a host widget inside a `data-mero-form`, such as a rich-text editor with its own toolbar, and Mero makes the whole subtree `inert` (its `type="button"` controls included) while the form's request is pending, then releases it when the request settles. It is documented in the reference and recorded in `test/api-surface.json`.
+- **Host widget lock:** added `data-mero-lock` for `ui/mero-forms.js`. Put it on the wrapper of a host widget inside a `data-mero-form`, such as a rich-text editor with its own toolbar, and Mero makes the whole subtree `inert` (its `type="button"` controls and any modal dialog open inside it included) while the form's request is pending, then releases it when the request settles. It is documented in the reference and recorded in `test/api-surface.json`.
 
 ## 1.1.0 · 29 November 2026
 

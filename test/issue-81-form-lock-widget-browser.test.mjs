@@ -38,6 +38,10 @@ test("issue #81: data-mero-lock makes a host widget, its buttons included, inert
           </div>
           <div id="surface" contenteditable="true">Draft</div>
           <textarea id="body" name="body" aria-label="Body">Draft</textarea>
+          <dialog id="table-dialog" aria-label="Table">
+            <button id="dialog-insert" type="button" onclick="document.getElementById('body').value += '|row|'">Insert row</button>
+            <button id="dialog-save" type="submit">Save from dialog</button>
+          </dialog>
         </div>
         <button id="other" type="button">Outside the lock</button>
         <p data-mero-form-error role="alert" hidden></p>
@@ -87,5 +91,19 @@ test("issue #81: data-mero-lock makes a host widget, its buttons included, inert
     assert.equal(await page.locator("#editor").evaluate(el => el.inert), false, "the lock is released on settle");
     await page.locator("#insert-table").click();
     assert.equal(await page.locator("#body").inputValue(), "Draft|table|");
+
+    // A modal dialog open inside the wrapper escapes the wrapper's inert, so Mero locks it too.
+    await page.evaluate(() => document.getElementById("table-dialog").showModal());
+    const waitDialogArrived = new Promise(resolve => { arrived = resolve; });
+    await page.locator("#dialog-save").click();
+    await waitDialogArrived;
+    assert.equal(await page.locator("#table-dialog").evaluate(el => el.inert), true, "the open modal dialog is locked");
+    const dialogBox = await page.locator("#dialog-insert").boundingBox();
+    await page.mouse.click(dialogBox.x + dialogBox.width / 2, dialogBox.y + dialogBox.height / 2);
+    assert.equal(await page.locator("#body").inputValue(), "Draft|table|", "a button in the modal dialog cannot change the draft while pending");
+    release();
+    await page.waitForFunction(() => !document.getElementById("table-dialog").inert && !document.getElementById("editor").inert);
+    await page.locator("#dialog-insert").click();
+    assert.equal(await page.locator("#body").inputValue(), "Draft|table||row|");
     assert.deepEqual(errors, []);
   });
