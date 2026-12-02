@@ -46,6 +46,7 @@ test("issue #78: a swap inside a static combo keeps results closed after Escape 
           </div>
           <span class="mero-description" data-mero-combo-status role="status"></span>
         </div>
+        <div hidden hx-get="/list" hx-trigger="list-changed from:body" hx-target="#cmd-options" hx-swap="outerHTML"></div>
       </dialog>
     </body></html>`;
 
@@ -66,6 +67,11 @@ test("issue #78: a swap inside a static combo keeps results closed after Escape 
             <a id="opt-recent-${served}" role="option" href="#recent">Recent report ${served}</a>
           </div>` });
       }
+      // Replaces the whole listbox with markup that omits hidden.
+      if (pathname === "/list") return route.fulfill({ contentType: "text/html", body: `
+        <div class="mero-listbox mero-combo-list" id="cmd-options" role="listbox" aria-label="Commands">
+          <a id="opt-replaced" role="option" href="#replaced">Replaced report</a>
+        </div>` });
       return route.fulfill({ status: 404, body: "" });
     });
 
@@ -128,6 +134,13 @@ test("issue #78: a swap inside a static combo keeps results closed after Escape 
     assert.equal(await page.locator("#opt-recent-5").isHidden(), false);
     await page.keyboard.press("Escape");
     assert.equal(await list.isHidden(), true);
+    // An outerHTML swap of the listbox itself keeps dismissed results closed and inactive.
+    await page.evaluate(() => document.body.dispatchEvent(new CustomEvent("list-changed")));
+    await page.waitForFunction(() => document.querySelector("#opt-replaced"));
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await list.isHidden(), true, "a replaced listbox stays closed while dismissed");
+    assert.equal(await input.getAttribute("aria-expanded"), "false");
+    assert.equal(await input.getAttribute("aria-activedescendant"), null);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#cmd").evaluate(d => d.open), false, "the next Escape closes the dialog");
 

@@ -357,8 +357,8 @@
     const options = optionsFor(list);
     const current = element(input.getAttribute("aria-activedescendant"));
     if (!options.includes(current)) clearComboActive(input, list);
-    // Results the person dismissed stay closed and silent until they type.
-    if (input.hasAttribute("data-mero-combo-dismissed")) return;
+    // Results the person dismissed stay closed and silent until they type, even if a swap replaced the list.
+    if (input.hasAttribute("data-mero-combo-dismissed")) return setComboOpen(input, false);
     const count = options.length;
     const empty = list.querySelector('[aria-disabled="true"]:not([hidden])');
     setComboOpen(input, Boolean(count || empty));
