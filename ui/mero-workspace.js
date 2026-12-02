@@ -541,10 +541,12 @@
     const form = event.target.closest?.("[data-mero-ws-upload]");
     if (form) uploadFiles.set(event.detail.ctx, uploadFile(form));
   });
-  // Any file input, whatever its name.
-  function uploadFile(form) { return form.querySelector('input[type="file"]')?.files[0]; }
+  // Every file input, whatever its name: a change to any of them makes the response stale.
+  function uploadFile(form) { return Array.from(form.querySelectorAll('input[type="file"]'), input => input.files[0]); }
   function staleUpload(form, ctx) {
-    return form.matches("[data-mero-ws-upload]") && uploadFiles.has(ctx) && uploadFile(form) !== uploadFiles.get(ctx);
+    if (!form.matches("[data-mero-ws-upload]") || !uploadFiles.has(ctx)) return false;
+    const sent = uploadFiles.get(ctx);
+    return uploadFile(form).some((file, index) => file !== sent[index]);
   }
   document.addEventListener("htmx:before:swap", event => {
     const { ctx } = event.detail;

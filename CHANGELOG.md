@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **File Input and Drop Zone in core:** `ui/mero.css` now styles `input.mero-file` (a Mero-styled `::file-selector-button`, with `aria-invalid` and disabled states for `.mero-field` / `.mero-description` / `.mero-field-error` wiring) and `.mero-drop-zone` (dashed target, `data-dragging` styling). `ui/mero.js` adds `data-mero-drop`, which fills the zone's file input from a drop whatever its `name` and fires `change`, and `data-mero-file-name`, which echoes the chosen files. The native input stays the no-JS path in a plain multipart form. See the new **File Field** and **File Drop Zone** catalog entries. The workspace `data-mero-ws-upload` form no longer assumes its input is named `photo`.
+- **File Input and Drop Zone in core:** `ui/mero.css` now styles `input.mero-file` (a Mero-styled `::file-selector-button`, with `aria-invalid` and disabled states for `.mero-field` / `.mero-description` / `.mero-field-error` wiring) and `.mero-drop-zone` (dashed target, `data-dragging` styling). `ui/mero.js` adds `data-mero-drop`, which fills the zone's file input from a drop whatever its `name` and fires `change`, and `data-mero-file-name`, which echoes the chosen files. The native input stays the no-JS path in a plain multipart form and stays visible in the zone until `mero.js` marks it `data-mero-drop-ready`. See the new **File Field** and **File Drop Zone** catalog entries. The workspace `data-mero-ws-upload` form no longer assumes its input is named `photo`.
 
 ## 1.1.0 · 29 November 2026
 

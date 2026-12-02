@@ -740,6 +740,8 @@
     for (const multi of matching(root, "[data-mero-multiselect]", true)) initMultiselect(multi);
     localizeTimes(root);
     syncShortcuts(root);
+    // The native input stays visible until this runs, so a page without scripts still shows the chosen file.
+    for (const zone of matching(root, "[data-mero-drop]")) zone.setAttribute("data-mero-drop-ready", "");
     for (const dialog of matching(root, "dialog[data-mero-autoopen]")) {
       if (autoOpened.has(dialog)) continue;
       autoOpened.add(dialog);
@@ -1058,14 +1060,16 @@
   function dropTarget(event) {
     const zone = event.target.closest?.("[data-mero-drop]");
     const input = zone?.querySelector('input[type="file"]');
-    return input && !input.disabled ? { zone, input } : null;
+    // :disabled also covers an input inside a disabled fieldset.
+    return input && !input.matches(":disabled") ? { zone, input } : null;
   }
   const carriesFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
   document.addEventListener("change", event => {
     if (event.target.matches?.('input[type="file"]')) echoFiles(event.target);
   });
   document.addEventListener("reset", event => {
-    const inputs = event.target.querySelectorAll?.('input[type="file"]') || [];
+    // Reset follows form ownership, so this includes inputs outside the form with form="id".
+    const inputs = Array.from(event.target.elements || []).filter(input => input.type === "file");
     setTimeout(() => inputs.forEach(echoFiles));
   });
   for (const type of ["dragenter", "dragover"]) {

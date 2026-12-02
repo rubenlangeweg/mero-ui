@@ -47,6 +47,7 @@
     "data-mero-dirty",
     "data-mero-dirty-guard",
     "data-mero-drop",
+    "data-mero-drop-ready",
     "data-mero-empty-option",
     "data-mero-ephemeral",
     "data-mero-ephemeral-dismiss",

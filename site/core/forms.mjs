@@ -87,7 +87,7 @@ export const groups = [
           <span data-mero-file-name aria-live="polite"></span>
         </div>
       </div>`,
-      "Put the field in a plain <form method=\"post\" enctype=\"multipart/form-data\">. The file input covers the zone, so a click or a drop reaches the native control and the form submits without scripts. With mero.js, a drop anywhere on a data-mero-drop zone fills its file input, whatever its name, and fires change. The zone gets data-dragging while files are over it, and data-mero-file-name lists the chosen files. Add multiple to accept several files. Your server still checks the type and size."),
+      "Put the field in a plain <form method=\"post\" enctype=\"multipart/form-data\">. Without scripts the native file input shows inside the zone with its own file name, and the form submits as usual. With mero.js the input covers the whole zone, and a drop anywhere on a data-mero-drop zone fills its file input, whatever its name, and fires change. The zone gets data-dragging while files are over it, and data-mero-file-name lists the chosen files. Add multiple to accept several files. Your server still checks the type and size."),
     item("file-field", "File Field", "Choose a file with a native file input styled like Mero buttons.",
       `
       <div class="mero-field">

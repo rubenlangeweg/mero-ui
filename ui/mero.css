@@ -357,7 +357,7 @@
 :where(.mero-file)[aria-invalid="true"]::file-selector-button { border-color: var(--mero-danger); }
 :where(.mero-file):disabled { opacity: .5; cursor: not-allowed; }
 :where(.mero-file):disabled::file-selector-button { cursor: not-allowed; }
-/* Drop Zone: a dashed target around one file input, which covers it so a click or a drop reaches the native control. */
+/* Drop Zone: a dashed target around one file input. Without scripts the native input shows inside it. */
 :where(.mero-drop-zone) {
   position: relative;
   box-sizing: border-box;
@@ -377,12 +377,14 @@
 }
 :where(.mero-drop-zone) :where(strong) { color: var(--mero-text); font-size: .9rem; font-weight: 600; }
 :where(.mero-drop-zone) :where(p) { margin: 0; }
-:where(.mero-drop-zone) > :where(.mero-file) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
+:where(.mero-drop-zone) > :where(.mero-file) { inline-size: auto; max-inline-size: 100%; }
+/* Once mero.js echoes the chosen files, the input covers the zone so a click or a drop anywhere reaches it. */
+:where(.mero-drop-zone[data-mero-drop-ready]) > :where(.mero-file) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
 :where(.mero-drop-zone):hover:not(:has(.mero-file:disabled)), :where(.mero-drop-zone)[data-dragging] {
   border-color: var(--mero-accent);
   background: color-mix(in srgb, var(--mero-accent) 7%, var(--mero-surface));
 }
-:where(.mero-drop-zone):has(.mero-file:focus-visible) { border-color: var(--mero-accent); outline: 2px solid var(--mero-accent); outline-offset: 2px; }
+:where(.mero-drop-zone[data-mero-drop-ready]):has(.mero-file:focus-visible) { border-color: var(--mero-accent); outline: 2px solid var(--mero-accent); outline-offset: 2px; }
 :where(.mero-drop-zone):has(.mero-file[aria-invalid="true"]) { border-color: var(--mero-danger); }
 :where(.mero-drop-zone):has(.mero-file:disabled) { opacity: .5; }
 :where([data-mero-file-name]) { color: var(--mero-text); font: 600 .82rem/1.45 var(--mero-font); overflow-wrap: anywhere; }
@@ -1159,7 +1161,7 @@
   :where(.mero-input, .mero-select, .mero-textarea, .mero-combobox):focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   :where(.mero-file)::file-selector-button { border-color: ButtonText; }
   :where(.mero-drop-zone) { border-color: ButtonText; }
-  :where(.mero-drop-zone)[data-dragging], :where(.mero-drop-zone):has(.mero-file:focus-visible) { border-color: Highlight; outline-color: Highlight; }
+  :where(.mero-drop-zone)[data-dragging], :where(.mero-drop-zone[data-mero-drop-ready]):has(.mero-file:focus-visible) { border-color: Highlight; outline-color: Highlight; }
   :where(.mero-color-slider) { appearance: auto; }
   :where(.mero-color-slider)::-webkit-slider-runnable-track { appearance: auto; background: ButtonText; }
   :where(.mero-color-slider)::-moz-range-track { background: ButtonText; }

@@ -23,7 +23,7 @@ test("issue #86: core File Input and Drop Zone echo and accept files whatever th
     const html = `<!doctype html><html lang="en"><head>
       <link rel="stylesheet" href="/mero.css"><script defer src="/mero.js"></script>
     </head><body>
-      <form method="post" enctype="multipart/form-data" action="/import">
+      <form id="upload" method="post" enctype="multipart/form-data" action="/import">
         <div class="mero-field">
           <label class="mero-label" for="logo">Favicon</label>
           <input class="mero-file" id="logo" name="favicon" type="file" accept="image/png" aria-describedby="logo-hint">
@@ -38,8 +38,19 @@ test("issue #86: core File Input and Drop Zone echo and accept files whatever th
             <span id="echo" data-mero-file-name aria-live="polite"></span>
           </div>
         </div>
+        <fieldset disabled>
+          <div class="mero-drop-zone" id="locked-zone" data-mero-drop>
+            <input class="mero-file" id="locked" name="locked" type="file" aria-label="Locked">
+            <span data-mero-file-name></span>
+          </div>
+        </fieldset>
         <button class="mero-button" type="reset">Reset</button>
       </form>
+      <div class="mero-field">
+        <label class="mero-label" for="outside">Attachment</label>
+        <input class="mero-file" id="outside" name="attachment" type="file" form="upload">
+        <span id="outside-echo" data-mero-file-name></span>
+      </div>
     </body></html>`;
     await page.route("http://mero.test/**", async route => {
       const { pathname } = new URL(route.request().url());
@@ -50,6 +61,8 @@ test("issue #86: core File Input and Drop Zone echo and accept files whatever th
     });
     await page.goto("http://mero.test/");
     await page.waitForFunction(() => window.MeroUI);
+    assert.equal(await page.locator("#zone").getAttribute("data-mero-drop-ready"), "", "mero.js marks the zone ready");
+    assert.equal(await page.locator("#sheet").evaluate(input => getComputedStyle(input).opacity), "0", "the ready zone covers itself with the input");
 
     const file = name => ({ name, mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") });
     await page.locator("#logo").setInputFiles({ name: "favicon.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
@@ -84,9 +97,23 @@ test("issue #86: core File Input and Drop Zone echo and accept files whatever th
     const sent = await page.evaluate(() => new FormData(document.querySelector("form")).getAll("import").map(file => file.name));
     assert.deepEqual(sent, ["orders.csv", "returns.csv"], "the dropped files submit under the input's own name");
 
+    const lockedDrop = await page.locator("#locked-zone").evaluate(zone => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["x"], "locked.csv", { type: "text/csv" }));
+      const event = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer });
+      zone.dispatchEvent(event);
+      return { prevented: event.defaultPrevented, files: zone.querySelector("input").files.length, echo: zone.querySelector("[data-mero-file-name]").textContent };
+    });
+    assert.deepEqual(lockedDrop, { prevented: false, files: 0, echo: "" }, "an input disabled by its fieldset ignores drops");
+
+    await page.locator("#outside").setInputFiles(file("outside.csv"));
+    assert.equal(await page.locator("#outside-echo").textContent(), "outside.csv");
+
     await page.getByRole("button", { name: "Reset" }).click();
     await page.waitForFunction(() => document.querySelector("#echo").textContent === "");
     assert.equal(await page.locator("#echo").isVisible(), false, "an empty echo is hidden");
+    await page.waitForFunction(() => document.querySelector("#outside-echo").textContent === "");
+    assert.equal(await page.locator("#outside").evaluate(input => input.files.length), 0, "reset follows form ownership");
 
     assert.deepEqual(errors, []);
   });
@@ -131,5 +158,76 @@ test("issue #86: the workspace upload form works when its file input is not name
     assert.equal(await page.locator(".mero-ws-file-name").textContent(), "notes.pdf");
     await page.getByRole("button", { name: "Upload" }).click();
     await page.locator("output").filter({ hasText: "notes.pdf received" }).waitFor();
+    assert.deepEqual(errors, []);
+  });
+
+test("issue #86: without scripts the drop zone shows the native input and its chosen file",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const css = await readFile(new URL("ui/mero.css", root), "utf8");
+    await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style></head><body>
+      <form method="post" enctype="multipart/form-data">
+        <div class="mero-drop-zone" data-mero-drop>
+          <input class="mero-file" id="sheet" name="import" type="file" aria-label="Import">
+          <p><strong>Drop a CSV file</strong></p>
+        </div>
+      </form></body></html>`);
+    const input = page.locator("#sheet");
+    assert.equal(await input.evaluate(el => getComputedStyle(el).opacity), "1");
+    assert.equal(await input.isVisible(), true);
+    const box = await input.boundingBox();
+    assert.ok(box.width > 0 && box.height > 0, "the native input takes up space in the zone");
+  });
+
+test("issue #86: a workspace upload is stale when any of its file inputs changed",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const assets = {
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-workspace.js": ["text/javascript", "ui/mero-workspace.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <script src="/htmx.js"></script><script defer src="/mero.js"></script><script defer src="/mero-workspace.js"></script>
+    </head><body>
+      <form method="post" enctype="multipart/form-data" hx-post="/upload" hx-encoding="multipart/form-data" hx-target="find output" hx-sync="this:replace" data-mero-ws-upload>
+        <input name="notes" type="file" aria-label="Notes">
+        <input name="photo" type="file" aria-label="Photo">
+        <button type="submit">Upload</button>
+        <output></output>
+      </form>
+    </body></html>`;
+    let release;
+    const delayed = new Promise(resolve => { release = resolve; });
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (pathname === "/upload") { await delayed; return route.fulfill({ contentType: "text/html", body: "A.png passed" }); }
+      const asset = assets[pathname];
+      if (!asset) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ contentType: asset[0], body: await readFile(new URL(asset[1], root), "utf8") });
+    });
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => window.MeroUI && window.htmx);
+    const photo = page.getByLabel("Photo");
+    const png = name => ({ name, mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
+    await photo.setInputFiles(png("A.png"));
+    await Promise.all([page.waitForRequest("**/upload"), page.getByRole("button", { name: "Upload" }).click()]);
+    await photo.setInputFiles(png("B.png"));
+    await page.evaluate(() => document.addEventListener("htmx:finally:request", () => { document.body.dataset.settled = "true"; }, { once: true }));
+    release();
+    await page.waitForFunction(() => document.body.dataset.settled === "true");
+    assert.equal(await page.locator("output").textContent(), "", "the answer for A.png does not show after B.png was chosen");
     assert.deepEqual(errors, []);
   });
