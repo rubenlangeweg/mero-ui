@@ -457,6 +457,27 @@
     return { fields, multis, multiChips };
   }
 
+  // The server-rendered state of a form, which a swap or morph of the form may have changed.
+  function defaultsSnapshot(form) {
+    const clearPwd = form.hasAttribute("data-mero-clear-passwords");
+    const fields = new Map();
+    for (const control of form.elements) {
+      if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) continue;
+      if (clearPwd && control.matches("input[type=password]")) continue;
+      if (control.matches("input[type=checkbox], input[type=radio]")) fields.set(control, control.defaultChecked);
+      else if (control.matches("select")) {
+        let chosen = [...control.options].filter(option => option.defaultSelected);
+        // A drop-down without a selected default shows its first enabled option.
+        if (!chosen.length && !control.multiple && control.size <= 1) chosen = [...control.options].filter(option => !option.disabled).slice(0, 1);
+        if (!control.multiple) chosen = chosen.slice(-1);
+        fields.set(control, chosen.map(option => option.value).join("\0"));
+      }
+      else fields.set(control, control.defaultValue);
+    }
+    const multis = new Map([...form.querySelectorAll("[data-mero-multiselect]")].map(multi => [multi, multiSnapshot(multi)]));
+    return { fields, multis };
+  }
+
   function indexFormControls(form, names) {
     const byName = new Map();
     for (const control of form.elements) {
@@ -647,7 +668,17 @@
     if (stateForms(event.target).length) setTimeout(() => updateForm(event.target));
   });
   // Swapped-in forms, and forms released after a request, which re-enables their submit buttons.
-  document.addEventListener("htmx:after:settle", event => initForms(event.target));
+  // A swap or morph of a whole dirty-tracked form moves its baseline to the new server-rendered defaults.
+  // The form's own request keeps its submitted snapshot, which mero:form-saved applies.
+  document.addEventListener("htmx:after:settle", event => {
+    const source = event.detail.task?.sourceElement;
+    const root = event.target;
+    const forms = [...(root.matches?.("form[data-mero-dirty]") ? [root] : []), ...(root.querySelectorAll?.("form[data-mero-dirty]") ?? [])];
+    for (const form of forms) {
+      if (source !== form && source?.form !== form) formBaselines.set(form, defaultsSnapshot(form));
+    }
+    initForms(root);
+  });
   document.addEventListener("htmx:finally:request", event => {
     const form = event.detail.ctx.sourceElement?.closest?.("form");
     if (form && stateForms(form).length) queueMicrotask(() => updateForm(form));
