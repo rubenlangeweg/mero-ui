@@ -127,6 +127,7 @@ test("issue #82: overlapping saves keep the dialog locked until the last settles
         <form id="form-a" data-mero-form hx-post="/save-a" hx-swap="none">
           <input name="a" value="1" aria-label="A"><p data-mero-form-error hidden></p>
           <button id="save-a" type="submit">Save A</button>
+          <button id="save-close-a" data-mero-close>Save A and close</button>
         </form>
         <form id="form-b" data-mero-form hx-post="/save-b" hx-swap="none">
           <input name="b" value="1" aria-label="B"><p data-mero-form-error hidden></p>
@@ -174,12 +175,19 @@ test("issue #82: overlapping saves keep the dialog locked until the last settles
     release.a();
     await settled("a");
     assert.deepEqual(await locks(), { button: true, link: true }, "the dialog stays locked while form B is still saving");
+    assert.equal(await page.locator("#save-close-a").evaluate(button => button.disabled), true,
+      "form A's submit-and-close button stays disabled while form B is saving");
+    // A close control a response swaps in while the dialog is locked cannot close it either.
+    await page.evaluate(() => document.getElementById("edit").insertAdjacentHTML("afterbegin", '<button id="late-close" type="button" data-mero-close>Close</button>'));
+    await page.locator("#late-close").click();
+    assert.equal(await isOpen(), true, "a close control inserted mid-save does not close the dialog");
     await page.locator("#close-link").click({ force: true });
     await page.mouse.click(5, 5);
     assert.equal(await isOpen(), true);
     release.b();
     await settled("b");
     assert.deepEqual(await locks(), { button: false, link: false }, "the last request releases the dialog");
+    assert.equal(await page.locator("#save-close-a").evaluate(button => button.disabled), false);
 
     // A backdrop press held while a save starts does not close the dialog on release.
     await page.mouse.move(5, 5);

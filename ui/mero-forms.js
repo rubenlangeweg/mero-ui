@@ -213,6 +213,14 @@
   const savingDialog = dialog => dialogLocks.has(dialog);
   // mero.js asks before a backdrop click closes a dialog.
   lifecycle.dialogSaving = savingDialog;
+  // Close controls a response swapped in while the dialog is locked must not close it either.
+  document.addEventListener("click", event => {
+    const closer = event.target.closest?.("[data-mero-close]");
+    if (closer && savingDialog(closer.closest("dialog"))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
   document.addEventListener("cancel", event => {
     if (savingDialog(event.target)) event.preventDefault();
   }, true);
@@ -280,12 +288,16 @@
     const owners = active?.owners ?? [form];
     const holder = owners.find(Boolean);
     form.removeAttribute("aria-busy");
-    active?.buttons.forEach((button) => { button.disabled = false; });
     const lock = active?.dialog && dialogLocks.get(active.dialog);
     if (lock && --lock.count === 0) {
       dialogLocks.delete(active.dialog);
       lock.closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = false; else closer.inert = false; });
     }
+    // A submit button that also closes the dialog stays disabled until the dialog's last request settles.
+    active?.buttons.forEach((button) => {
+      if (lock?.count && button.matches("[data-mero-close]")) lock.closers.push(button);
+      else button.disabled = false;
+    });
     active?.inertNodes.forEach((node) => { node.inert = false; lockedControls.delete(node); });
     requesting.delete(form);
     const focusAfter = document.activeElement;
