@@ -239,7 +239,7 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
           <button id="save-close-c" data-mero-close disabled>Save C and close</button>
           <select id="c-mode" name="mode" aria-label="Mode"><option value="a">a</option><option value="b">b</option></select>
           <div data-mero-show-when="mode=b" hidden><button id="branch-close" type="button" data-mero-close>Done</button></div>
-          <fieldset data-mero-show-when="mode=b" hidden><input id="branch-field" name="note" aria-label="Note"><button id="fieldset-close" type="button" data-mero-close>Close</button></fieldset>
+          <fieldset data-mero-show-when="mode=b" hidden><input id="branch-field" name="note" aria-label="Note"><button id="fieldset-close" type="button" data-mero-close>Close</button><a id="fieldset-link" href="#" data-mero-close>Back</a></fieldset>
         </form>
       </dialog>
     </body></html>`;
@@ -317,6 +317,7 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     await settled("b");
     assert.equal(await page.locator("#branch-close").evaluate(button => button.disabled), false);
     assert.equal(await page.locator("#fieldset-close").evaluate(button => button.disabled), false);
+    assert.deepEqual(await page.locator("#fieldset-link").evaluate(link => [link.inert, "disabled" in link]), [false, false], "a close link in the fieldset is usable again");
     await page.locator("#c-mode").selectOption("a");
 
     // A close queued for one opening does not close the dialog after the host closes and reopens it.

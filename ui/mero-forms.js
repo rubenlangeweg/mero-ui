@@ -612,7 +612,8 @@
           branch.disabled = !show;
           // A saving dialog keeps its close controls locked; its release restores them.
           if (show) for (const closer of branch.querySelectorAll("[data-mero-close]")) {
-            if (saveLocked(closer) && !closer.disabled) { closer.disabled = true; dialogLocks.get(closer.closest("dialog")).closers.push(closer); }
+            // Close links were made inert when the lock started; a fieldset never disables them.
+            if ("disabled" in closer && saveLocked(closer) && !closer.disabled) { closer.disabled = true; dialogLocks.get(closer.closest("dialog")).closers.push(closer); }
           }
           for (const control of branch.elements) if (names.has(control.name)) cache.delete(control.name);
         }
