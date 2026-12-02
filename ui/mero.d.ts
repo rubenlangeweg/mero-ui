@@ -23,6 +23,7 @@ export interface MeroMessages {
   shortcutsOn?: string;
   shortcutsOff?: string;
   removeItem?: string;
+  reorderMoved?: string;
   confirmTypePhrase?: string;
   confirmEnterReason?: string;
   confirmReady?: string;
@@ -122,6 +123,14 @@ export interface MeroPeekEventDetail {
   panel: HTMLElement | null;
 }
 
+export interface MeroReorderEventDetail {
+  id: string;
+  row: HTMLElement;
+  from: number;
+  to: number;
+  order: string[];
+}
+
 export interface MeroDirtyEventDetail {
   dirty: boolean;
   form: HTMLFormElement;
@@ -144,6 +153,7 @@ export interface MeroEventMap {
   "mero:select": CustomEvent<MeroSelectEventDetail>;
   "mero:dialog": CustomEvent<MeroDialogEventDetail>;
   "mero:peek": CustomEvent<MeroPeekEventDetail>;
+  "mero:reorder": CustomEvent<MeroReorderEventDetail>;
   "mero:dirty": CustomEvent<MeroDirtyEventDetail>;
   "mero:boost-unmatched": CustomEvent<MeroBoostUnmatchedEventDetail>;
   "mero:query": CustomEvent<undefined>;

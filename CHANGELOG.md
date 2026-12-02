@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Keyboard reorder for Table and List View rows:** `data-mero-reorder` on a `<tbody>` or List View lets its `data-mero-reorder-id` rows move with Alt+Up / Alt+Down Arrow or `data-mero-reorder-move="up|down"` row-menu items (`ui/mero-collections.js`). Focus stays on the moved row, a polite `data-mero-reorder-status` region announces the new position (`reorderMoved` message, localisable through `MeroUI.configure({ messages })`), boundary moves are `aria-disabled` and do nothing, and the bubbling `mero:reorder` event carries `{ id, row, from, to, order }`. Hidden inputs inside the rows post the new order with the enclosing form. Added the **Reorder Rows** catalog component with a List View variant, reference entries, `MeroReorderEventDetail` types and `test/api-surface.json` names. Pointer drag is not included.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.
