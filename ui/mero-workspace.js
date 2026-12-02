@@ -541,10 +541,11 @@
     const form = event.target.closest?.("[data-mero-ws-upload]");
     if (form) uploadFiles.set(event.detail.ctx, uploadFile(form));
   });
-  // The submitted file inputs the form owns (including form="id" ones outside it), whatever their name, each followed
-  // by all of its files. Any change to the inputs or their files makes the response stale.
+  // The named file inputs the form owns (including form="id" ones outside it), whatever their name, each followed
+  // by all of its files. Any change to the inputs or their files makes the response stale. Disabled inputs count too:
+  // hx-disable can lock an input that was already sent, and a reset can still clear it.
   function uploadFile(form) {
-    return Array.from(form.elements).filter(input => input.type === "file" && input.name && !input.matches(":disabled"))
+    return Array.from(form.elements).filter(input => input.type === "file" && input.name)
       .flatMap(input => [input, ...input.files]);
   }
   function staleUpload(form, ctx) {

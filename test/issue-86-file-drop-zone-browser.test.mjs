@@ -315,5 +315,8 @@ test("issue #86: a workspace upload tracks a file input attached with the form a
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
     assert.equal(await upload(dropLater), "", "removing a later file of a multiple input makes the answer stale");
+    // Lock the photo as hx-disable would once the request starts, then reset the form while it is pending.
+    await page.evaluate(() => document.addEventListener("htmx:before:request", () => { document.querySelector('[name="photo"]').disabled = true; }, { capture: true, once: true }));
+    assert.equal(await upload(() => page.evaluate(() => document.querySelector("#upload").reset())), "", "clearing a locked input during the request makes the answer stale");
     assert.deepEqual(errors, []);
   });
