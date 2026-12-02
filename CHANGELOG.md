@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Detached form outcomes:** when a `data-mero-form` request settles as rejected or unknown after a swap removed the submitting form, `ui/mero-forms.js` now shows the message as a `MeroUI.toast()` (tone `warning` for rejected, `danger` for unknown) instead of only dispatching `mero:action` on `document`.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

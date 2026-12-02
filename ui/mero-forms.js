@@ -300,7 +300,9 @@
             ? msg("formUnreachable")
             : msg("formFailed");
       }
+      // A swap removed the form: a refused or unknown write must still be announced.
       if (live) showError(live, message);
+      else window.MeroUI?.toast(message, { tone: state === "unknown" ? "danger" : "warning" });
     }
     (live ?? document).dispatchEvent(new CustomEvent("mero:action", { bubbles: true, detail: { state, status, message, source: form, id: form.id || null } }));
   });
