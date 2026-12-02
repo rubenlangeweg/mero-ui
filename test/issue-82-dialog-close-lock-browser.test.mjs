@@ -201,3 +201,98 @@ test("issue #82: overlapping saves keep the dialog locked until the last settles
     assert.equal(await isOpen(), false, "the link closes the dialog once nothing is pending");
     assert.deepEqual(errors, []);
   });
+
+test("issue #82: a save that closes the dialog waits for the dialog's other pending request, and restored sibling buttons keep their dirty rule",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", err => errors.push(err.message));
+
+    const assets = {
+      "/mero.css": ["text/css", "ui/mero.css"],
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <link rel="stylesheet" href="/mero.css">
+      <script src="/htmx.js"></script>
+      <script defer src="/mero.js"></script>
+      <script defer src="/mero-forms.js"></script>
+    </head><body>
+      <button id="opener" type="button" data-mero-open="edit">Edit</button>
+      <dialog id="edit" class="mero-dialog" aria-label="Edit">
+        <form id="form-a" data-mero-form hx-post="/save-a" hx-swap="none">
+          <input name="a" value="1" aria-label="A"><p data-mero-form-error hidden></p>
+          <button id="save-a" type="submit">Save A</button>
+        </form>
+        <form id="form-b" data-mero-form hx-post="/save-b" hx-swap="none">
+          <input name="b" value="1" aria-label="B"><p data-mero-form-error hidden></p>
+          <button id="save-b" type="submit">Save B</button>
+        </form>
+        <form id="form-c" data-mero-form data-mero-dirty hx-post="/save-c" hx-swap="none">
+          <input id="c-input" name="c" value="1" aria-label="C"><p data-mero-form-error hidden></p>
+          <button id="save-close-c" data-mero-close disabled>Save C and close</button>
+        </form>
+      </dialog>
+    </body></html>`;
+
+    const arrived = {};
+    const release = {};
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (assets[pathname]) {
+        const [contentType, file] = assets[pathname];
+        return route.fulfill({ contentType, body: await readFile(new URL(file, root)) });
+      }
+      if (pathname.startsWith("/save-")) {
+        const key = pathname.slice(6);
+        arrived[key]?.();
+        await new Promise(resolve => { release[key] = resolve; });
+        if (key === "a") return route.fulfill({ status: 200, headers: { "HX-Trigger": '{"mero:form-saved":{}}' }, body: "" });
+        return route.fulfill({ status: 500, body: "" });
+      }
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
+    const isOpen = () => page.locator("#edit").evaluate(dialog => dialog.open);
+    const submit = async key => {
+      const waiting = new Promise(resolve => { arrived[key] = resolve; });
+      await page.evaluate(id => document.getElementById(id).requestSubmit(), `form-${key}`);
+      await waiting;
+    };
+    const settled = key => page.waitForFunction(id => !document.getElementById(id).hasAttribute("aria-busy"), `form-${key}`);
+
+    // Form A saves and asks to close while form B is still saving: the dialog closes only after B settles.
+    await page.locator("#opener").click();
+    await submit("a");
+    await submit("b");
+    release.a();
+    await settled("a");
+    assert.equal(await isOpen(), true, "the dialog stays open while form B is pending");
+    release.b();
+    await settled("b");
+    await page.waitForFunction(() => !document.getElementById("edit").open);
+
+    // A sibling's submit-and-close button enabled when the lock starts follows its form's dirty rule on release.
+    await page.locator("#opener").click();
+    await page.locator("#c-input").fill("2");
+    assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), false);
+    await submit("b");
+    await page.locator("#c-input").evaluate(input => {
+      input.value = "1";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    release.b();
+    await settled("b");
+    assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), true, "the clean form's button stays disabled");
+    assert.equal(await isOpen(), true, "a failed save does not close the dialog");
+    assert.deepEqual(errors, []);
+  });

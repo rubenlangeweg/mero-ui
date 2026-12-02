@@ -186,12 +186,12 @@
     const submitter = ctx.request.submitter?.form === form ? ctx.request.submitter : null;
     form.setAttribute("aria-busy", "true");
     buttons.forEach((button) => { button.disabled = true; });
-    // Closing the dialog mid-save would hide the answer: lock its own close controls until its last request settles.
+    // Closing mid-save would hide the answer: lock the dialog's closers until its last request settles.
     const dialog = form.closest("dialog");
     if (dialog) {
       let lock = dialogLocks.get(dialog);
       if (!lock) {
-        // Buttons are disabled; other controls, such as a link, have no disabled state and go inert.
+        // Controls without a disabled state, such as links, go inert.
         const closers = [...dialog.querySelectorAll("[data-mero-close]")].filter(closer => closer.closest("dialog") === dialog && !closer.closest("[inert]") &&
           !("disabled" in closer && closer.disabled));
         closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = true; else closer.inert = true; });
@@ -208,12 +208,11 @@
     form.dispatchEvent(new CustomEvent("mero:action", { bubbles: true, detail: { state: "pending", source: form, id: form.id || null } }));
   });
 
-  // Escape must not dismiss a dialog whose data-mero-form request is pending. Cancelling keydown stops
-  // the close request even when the browser no longer lets the cancel event be cancelled.
+  // Escape must not dismiss a saving dialog; cancelling keydown also stops it where cancel is not cancelable.
   const savingDialog = dialog => dialogLocks.has(dialog);
   // mero.js asks before a backdrop click closes a dialog.
   lifecycle.dialogSaving = savingDialog;
-  // Close controls a response swapped in while the dialog is locked must not close it either.
+  // Nor may close controls swapped in while locked.
   document.addEventListener("click", event => {
     const closer = event.target.closest?.("[data-mero-close]");
     if (closer && savingDialog(closer.closest("dialog"))) {
@@ -292,6 +291,9 @@
     if (lock && --lock.count === 0) {
       dialogLocks.delete(active.dialog);
       lock.closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = false; else closer.inert = false; });
+      // Other forms' restored buttons follow their own rules; a deferred save-close runs now.
+      for (const closer of lock.closers) if (closer.form && closer.form !== form) initForms(closer.form);
+      if (lock.close) window.MeroUI.close(active.dialog, lock.close);
     }
     // A submit button that also closes the dialog stays disabled until the dialog's last request settles.
     active?.buttons.forEach((button) => {
@@ -366,7 +368,10 @@
     let dialog = form.closest("dialog");
     while (dialog) {
       const parent = form.hasAttribute("data-mero-close-all") ? dialog.parentElement.closest("dialog") : null;
-      window.MeroUI.close(dialog, { focus: parent ? null : focus });
+      const lock = dialogLocks.get(dialog);
+      // Defer while another request in the dialog is pending.
+      if (lock?.count > (requesting.get(form)?.dialog === dialog)) lock.close = { focus: parent ? null : focus };
+      else window.MeroUI.close(dialog, { focus: parent ? null : focus });
       dialog = parent;
     }
     if (form.isConnected && form.matches("[data-mero-dirty]")) {
