@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 · 2 December 2026
 
 - **Dirty baseline after a morph:** `form[data-mero-dirty]` in `ui/mero-forms.js` now moves its baseline to the server-rendered defaults whenever a swap or morph that is not the form's own request settles on the form (for example a `data-mero-action-reread` after an unknown outcome), so undoing to the previous value enables submit again. The form's own save still applies the submitted snapshot on `mero:form-saved`.
 - **Dialog close lock while saving:** while any `data-mero-form` request inside a dialog is pending, `ui/mero-forms.js` disables the dialog's `[data-mero-close]` buttons (other close controls, such as links, go `inert`) and ignores Escape (keydown and the native `cancel` event), and `ui/mero.js` skips the backdrop light-dismiss. The last of the dialog's requests to settle releases them in its `htmx:finally:request`, so a dialog can no longer be dismissed mid-save. A `mero:form-saved` that closes the dialog while another of its requests is pending closes it once that last request settles.

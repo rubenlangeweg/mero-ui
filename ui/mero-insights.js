@@ -1,4 +1,4 @@
-/*! @rubenlangeweg/mero-ui 1.1.0 | MIT */
+/*! @rubenlangeweg/mero-ui 1.2.0 | MIT */
 // Optional delegated behaviors. They also work on fragments added by HTMX.
 (() => {
   function showValue(mark) {
