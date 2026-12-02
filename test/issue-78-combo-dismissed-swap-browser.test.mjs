@@ -62,6 +62,7 @@ test("issue #78: a swap inside a static combo keeps results closed after Escape 
         return route.fulfill({ contentType: "text/html", body: `
           <div role="group" aria-labelledby="recent-label">
             <div id="recent-label" role="presentation">Recent</div>
+            ${served === 4 ? '<a id="opt-inbox-4" role="option" href="#inbox">Inbox</a>' : ""}
             <a id="opt-recent-${served}" role="option" href="#recent">Recent report ${served}</a>
           </div>` });
       }
@@ -113,9 +114,12 @@ test("issue #78: a swap inside a static combo keeps results closed after Escape 
     await settled(4);
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await list.isHidden(), true, "a second dismissal also survives a swap");
-    // Arrow Down reopens the results, so a later swap reconciles them in place.
+    assert.equal(await input.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator("#opt-inbox-4").evaluate(option => option.hidden), true, "a swap while dismissed still applies the query");
+    // Arrow Down reopens the results on an option that matches the query, so a later swap reconciles them in place.
     await page.keyboard.press("ArrowDown");
     assert.equal(await list.isHidden(), false, "Arrow Down reopens the results");
+    assert.equal(await input.getAttribute("aria-activedescendant"), "opt-recent-4");
     assert.equal(await input.getAttribute("data-mero-combo-dismissed"), null);
     await page.evaluate(() => document.body.dispatchEvent(new CustomEvent("recent-changed")));
     await settled(5);

@@ -357,6 +357,8 @@
     const options = optionsFor(list);
     const current = element(input.getAttribute("aria-activedescendant"));
     if (!options.includes(current)) clearComboActive(input, list);
+    // Results the person dismissed stay closed and silent until they type.
+    if (input.hasAttribute("data-mero-combo-dismissed")) return;
     const count = options.length;
     const empty = list.querySelector('[aria-disabled="true"]:not([hidden])');
     setComboOpen(input, Boolean(count || empty));
@@ -500,7 +502,7 @@
     if (!list) return;
     if (input.closest("[data-mero-multiselect]")) syncMultiselect(input.closest("[data-mero-multiselect]"));
     filterCombo(input);
-    if (input.closest("[data-mero-command]") && !input.hasAttribute("aria-activedescendant")) activateCombo(input, list, optionsFor(list)[0]);
+    if (!list.hidden && input.closest("[data-mero-command]") && !input.hasAttribute("aria-activedescendant")) activateCombo(input, list, optionsFor(list)[0]);
   }
 
   function reconcileCombos(root, request) {
@@ -517,7 +519,7 @@
         input.removeAttribute("data-mero-combo-pending");
         input.removeAttribute("aria-busy");
       }
-      if (!input.hasAttribute("data-mero-combo-dismissed")) showComboResults(input);
+      showComboResults(input);
     }
   }
 
