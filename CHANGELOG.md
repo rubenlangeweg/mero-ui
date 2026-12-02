@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Dialog closers can submit:** a `data-mero-close` submit button now closes its dialog and still submits its form (including a form reached through `form=`) unless the effective method is `dialog`: the button's `formmethod` when set, otherwise the form's `method`. So `formmethod="dialog"` in a POST form only closes, `formmethod="post"` in a `method="dialog"` form submits, and plain and link closers still only close.
 - **Dialog sizes:** `.mero-dialog` now reads its width from `--mero-dialog-size`, set on the dialog itself (default `28rem`, so a plain dialog nested in a wide one keeps it), and keeps its `1.5rem` viewport gutter, and the new `.mero-dialog-wide` variant sets it to `44rem` to match `.mero-sheet`, so hosts no longer restate the whole `inline-size` expression for a wider dialog.
 - **Empty State glyph variants:** added `.mero-empty-glyph-lock` for refused access and `.mero-empty-glyph-warning` for failures. They are drawn with the same CSS-only pseudo-elements and forced-colors handling as the default magnifier, which stays unchanged. Both are shown as the `Access refused` and `Failure` catalog variants. `.mero-empty-state p` now caps its reading measure at `60ch` and stays centred.
 

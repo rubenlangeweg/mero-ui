@@ -825,7 +825,13 @@
       open(trigger.dataset.meroOpen, { trigger });
     }
     if (closer) {
-      event.preventDefault();
+      // A closer that submits a non-dialog form keeps its default action; the
+      // submission runs after this handler, so closing first does not cancel it.
+      const submits = (closer instanceof HTMLButtonElement || closer instanceof HTMLInputElement)
+        && (closer.type === "submit" || closer.type === "image") && closer.form
+        // Attributes, not form.method: a field named "method" shadows that property.
+        && (closer.getAttribute("formmethod") ?? closer.form.getAttribute("method") ?? "").toLowerCase() !== "dialog";
+      if (!submits) event.preventDefault();
       close(closer.closest("dialog"), { value: closer.dataset.meroClose });
     }
     if (target instanceof HTMLDialogElement && target.open && handlesDialog(target) && !target.matches("[data-mero-static], [role='alertdialog']")) {
