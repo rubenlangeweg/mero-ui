@@ -749,20 +749,26 @@
   // changed defaults rebase, so preserved, skipped or untouched ones keep theirs.
   // The swapping request's own form keeps its submitted snapshot (mero:form-saved).
   const swapDefaults = new WeakMap();
+  const lastSwaps = new WeakMap();
+  let swapSeq = 0;
   const chipList = multi => multi.querySelector("[data-mero-multiselect-chips]");
   document.addEventListener("htmx:before:swap", event => {
     const { ctx, tasks } = event.detail;
     const source = ctx.sourceElement;
     const own = [formRequests.get(ctx), source, source?.form];
-    const before = new Map();
-    for (const form of document.querySelectorAll("form[data-mero-dirty]")) {
-      if (own.includes(form) || !formBaselines.has(form)) continue;
-      const snapshot = defaultsSnapshot(form);
-      snapshot.lists = new Map([...snapshot.multis.keys()].map(multi => [multi, chipList(multi)]));
-      snapshot.rows = reorderIds(form);
-      before.set(form, snapshot);
+    // Only forms a task's target contains or sits in can be re-rendered by it; a newer swap of a form wins.
+    for (const task of tasks) {
+      const before = new Map();
+      for (const form of document.querySelectorAll("form[data-mero-dirty]")) {
+        if (own.includes(form) || !formBaselines.has(form) || !(task.target?.contains(form) || form.contains(task.target))) continue;
+        const snapshot = defaultsSnapshot(form);
+        snapshot.lists = new Map([...snapshot.multis.keys()].map(multi => [multi, chipList(multi)]));
+        snapshot.rows = reorderIds(form);
+        lastSwaps.set(form, snapshot.seq = ++swapSeq);
+        before.set(form, snapshot);
+      }
+      swapDefaults.set(task, before);
     }
-    for (const task of tasks) swapDefaults.set(task, before);
   });
   // The chips as the swap rendered them, before the person can edit them again.
   document.addEventListener("htmx:before:settle", event => {
@@ -773,14 +779,15 @@
   document.addEventListener("htmx:after:settle", event => {
     for (const [form, before] of swapDefaults.get(event.detail.task) ?? []) {
       const previous = formBaselines.get(form);
-      if (!form.isConnected) continue;
+      if (!form.isConnected || lastSwaps.get(form) !== before.seq) continue;
       const snapshot = defaultsSnapshot(form);
       for (const [control, value] of snapshot.fields) {
         if (before.fields.get(control) === value && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
       }
-      // A list keeps its saved order unless the swap changed its rows; a reorder alone is the user's draft.
+      // A list keeps its saved order unless the swap reordered the rows it already had; added rows join that order.
       for (const [list, ids] of reorderIds(form)) {
-        if (before.rows.get(list)?.join("\0") === ids.join("\0") && previous.order.has(list)) snapshot.order.set(list, previous.order.get(list));
+        const old = before.rows.get(list);
+        if (old && previous.order.has(list) && old.filter(id => ids.includes(id)).join("\0") === ids.filter(id => old.includes(id)).join("\0")) snapshot.order.set(list, previous.order.get(list));
       }
       // A multiselect the swap re-rendered rebases on the chips it rendered; later edits stay a draft.
       for (const [multi] of snapshot.multis) {
