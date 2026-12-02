@@ -269,7 +269,7 @@
 
   // A host script chooses a tab the way a person would, without a synthetic click.
   function selectTab(tab, { focus = false, silent = false } = {}) {
-    if (!(tab instanceof Element) || !tab.isConnected || !tab.matches(tabSelector) || !tab.closest("[data-mero-tabs]") || disabled(tab)) return false;
+    if (!(tab instanceof Element) || tab.getRootNode() !== document || !tab.matches(tabSelector) || !tab.closest("[data-mero-tabs]") || disabled(tab)) return false;
     return chooseTab(tab, focus, silent);
   }
 

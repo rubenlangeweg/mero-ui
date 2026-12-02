@@ -96,6 +96,13 @@ test("issue #88: MeroUI.selectTab chooses a tab like a person, without a click, 
       return window.MeroUI.selectTab(copy.querySelector("#tab-general"), { focus: true });
     }), false);
     assert.deepEqual(await state(), { selected: ["tab-billing"], tabindex: [-1, 0, -1], visible: ["panel-billing"], focused: "elsewhere", log: [] });
+    // So is a tab connected to another document.
+    assert.equal(await page.evaluate(() => {
+      const other = document.implementation.createHTMLDocument("");
+      other.body.append(other.importNode(document.querySelector("[data-mero-tabs]"), true));
+      return window.MeroUI.selectTab(other.querySelector("#tab-general"), { focus: true });
+    }), false);
+    assert.deepEqual(await state(), { selected: ["tab-billing"], tabindex: [-1, 0, -1], visible: ["panel-billing"], focused: "elsewhere", log: [] });
 
     assert.deepEqual(errors, []);
   });
