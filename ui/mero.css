@@ -817,8 +817,10 @@
 :where(.mero-dialog) {
   --mero-offset-x: 0;
   --mero-offset-y: .55rem;
+  /* Set on each dialog so a plain dialog nested in a wide one keeps the default. */
+  --mero-dialog-size: 28rem;
   box-sizing: border-box;
-  inline-size: min(28rem, calc(100% - 1.5rem));
+  inline-size: min(var(--mero-dialog-size), calc(100% - 1.5rem));
   max-inline-size: 100%;
   max-block-size: calc(100dvh - 1.5rem);
   padding: 0;
@@ -828,6 +830,9 @@
   background: var(--mero-surface);
   box-shadow: var(--mero-shadow);
 }
+
+/* Wider centered dialog for side-by-side content. Set --mero-dialog-size for another width; the gutter stays. */
+:where(.mero-dialog-wide) { --mero-dialog-size: 44rem; }
 
 :where(.mero-dialog[open]) { animation: mero-overlay-in var(--mero-enter) var(--mero-ease) both; }
 :where(.mero-dialog)::backdrop { background: #12141965; backdrop-filter: blur(3px); animation: mero-fade-in var(--mero-enter) ease both; }
