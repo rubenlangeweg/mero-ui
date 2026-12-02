@@ -64,7 +64,7 @@ const methods = [
 const attributes = [
   ["Core", "mero.js", [
     ["data-mero-open", "On a button. The value is the ID of the <code>&lt;dialog&gt;</code> to open as a modal."],
-    ["data-mero-close", "On a control inside a dialog. Closes it. The value becomes the dialog’s <code>returnValue</code>."],
+    ["data-mero-close", "On a control inside a dialog. Closes it. The value becomes the dialog’s <code>returnValue</code>. A submit button still submits its form, including one named by <code>form=</code>, unless the effective method is <code>dialog</code>: the button’s <code>formmethod</code> when set, otherwise the form’s <code>method</code>. So <code>formmethod=\"dialog\"</code> in a POST form only closes, and <code>formmethod=\"post\"</code> in a <code>method=\"dialog\"</code> form submits."],
     ["data-mero-autoopen", "On a dialog. Opens it as soon as it is on the page or swapped in."],
     ["data-mero-static", "On a dialog. A click on the backdrop does not close it."],
     ["data-mero-dialog", "On a dialog without <code>.mero-dialog</code>. Opts the dialog into backdrop light-dismiss under the default <code>dialogBackdrop: \"mero-only\"</code> mode."],
