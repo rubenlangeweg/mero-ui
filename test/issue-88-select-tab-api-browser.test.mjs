@@ -90,5 +90,12 @@ test("issue #88: MeroUI.selectTab chooses a tab like a person, without a click, 
     assert.equal(await page.evaluate(() => [window.MeroUI.selectTab(null), window.MeroUI.selectTab(document.body)]).then(r => r.join()), "false,false");
     assert.deepEqual((await state()).log, []);
 
+    // A tab in a detached copy is a no-op: its aria-controls would resolve against the live page.
+    assert.equal(await page.evaluate(() => {
+      const copy = document.querySelector("[data-mero-tabs]").cloneNode(true);
+      return window.MeroUI.selectTab(copy.querySelector("#tab-general"), { focus: true });
+    }), false);
+    assert.deepEqual(await state(), { selected: ["tab-billing"], tabindex: [-1, 0, -1], visible: ["panel-billing"], focused: "elsewhere", log: [] });
+
     assert.deepEqual(errors, []);
   });
