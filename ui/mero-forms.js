@@ -410,6 +410,7 @@
   const submittingNative = new WeakSet();
   const multiSnapshot = multi => [...multi.querySelectorAll('[data-mero-multiselect-chips] input[type="hidden"]')].map(i => i.value).join("\0");
   const selectSnapshot = select => [...select.selectedOptions].map(option => option.value).join("\0");
+  const reorderIds = form => [...form.querySelectorAll("[data-mero-reorder] > [data-mero-reorder-id]")].map(row => row.dataset.meroReorderId);
   const isTrackableField = control => control.matches("input, select, textarea") && !control.matches("[type=submit], [type=button], [type=reset], [type=image]");
 
   function syncSavedDefaults(form, snapshot) {
@@ -454,7 +455,7 @@
       const chips = lifecycle.captureMultiChips?.(multi);
       if (chips) multiChips.set(multi, chips);
     }
-    return { fields, multis, multiChips };
+    return { fields, multis, multiChips, order: reorderIds(form) };
   }
 
   function indexFormControls(form, names) {
@@ -490,11 +491,9 @@
       if (!baseline.multis.has(multi)) baseline.multis.set(multi, multiSnapshot(multi));
       if (multiSnapshot(multi) !== baseline.multis.get(multi)) return true;
     }
-    // mero:reorder moves controls without changing their values, so compare their order too.
-    const kept = [...form.elements].filter(control => baseline.fields.has(control));
-    const keptSet = new Set(kept);
-    const saved = [...baseline.fields.keys()].filter(control => keptSet.has(control));
-    if (kept.some((control, index) => control !== saved[index])) return true;
+    // mero:reorder moves rows without changing values: compare the order of the row IDs both snapshots share.
+    const ids = reorderIds(form);
+    if (ids.filter(id => baseline.order.includes(id)).join("\0") !== baseline.order.filter(id => ids.includes(id)).join("\0")) return true;
     const clearPwd = form.hasAttribute("data-mero-clear-passwords");
     return [...form.elements].some(control => {
       if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) return false;

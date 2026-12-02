@@ -281,7 +281,7 @@ export async function handleCollectionRequest(request, response, url, store = fa
     const codes = params.getAll('order');
     // Only a complete order with each language once is saved.
     if (codes.length !== names.size || new Set(codes).size !== codes.length || !codes.every(code => names.has(code))) return respond(response,'<p class="mero-alert mero-alert-danger">Send every language once to save the order.</p>',422);
-    return respond(response,`<p class="mero-alert mero-alert-success">Saved order: ${escape(codes.map(code => names.get(code)).join(', '))}.</p>`);
+    return respond(response,`<p class="mero-alert mero-alert-success">The server received this order: ${escape(codes.map(code => names.get(code)).join(', '))}.</p>`);
   }
   if (!(pathname === agendaPath || pathname === gridPath || pathname.startsWith(`${gridPath}/`))) return false;
   if (request.method !== 'GET' && request.method !== 'POST') return respond(response,'Method not allowed.',405);

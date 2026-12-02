@@ -159,8 +159,10 @@ test("issue #83 review: autosave ends on the latest order and a swapped row resy
     // Three quick moves while the first save is still in flight: the last request carries the final order.
     await tab.goto("http://mero.test/list");
     await tab.focus('[data-mero-reorder-id="en"]');
+    const firstPost = tab.waitForRequest(request => request.url().endsWith("/demo/collections/order"));
     await tab.keyboard.press("Alt+ArrowDown");
-    while (posts.length === 0) await tab.waitForTimeout(20);
+    // Bounded by the page's 5 s default timeout, so a missing save fails instead of hanging.
+    await firstPost;
     await tab.keyboard.press("Alt+ArrowDown");
     await tab.keyboard.press("Alt+ArrowDown");
     const order = await tab.evaluate(() => [...document.querySelectorAll(".mero-list-view > a")].map(row => row.dataset.meroReorderId).join(","));
@@ -225,6 +227,18 @@ test("issue #83 review: a move makes a data-mero-dirty form dirty and waits whil
     await tab.focus("#row-fr");
     await tab.keyboard.press("Alt+ArrowUp");
     assert.equal(await order(), "en,fr,de");
+    assert.equal(await saveDisabled(), false);
+    await tab.keyboard.press("Alt+ArrowDown");
+    assert.equal(await saveDisabled(), true);
+
+    // A row replaced by a swap still counts: moving it is a change, moving it back is not.
+    await tab.evaluate(() => {
+      const fresh = document.querySelector('[data-mero-reorder-id="fr"]').cloneNode(true);
+      document.querySelector('[data-mero-reorder-id="fr"]').replaceWith(fresh);
+      window.MeroUI.init(fresh);
+    });
+    await tab.focus("#row-fr");
+    await tab.keyboard.press("Alt+ArrowUp");
     assert.equal(await saveDisabled(), false);
     await tab.keyboard.press("Alt+ArrowDown");
     assert.equal(await saveDisabled(), true);
