@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **App Layout skip link:** added `.mero-skip-link` to `ui/mero.css` (visually hidden until it has keyboard focus). The App Layout and Sidebar templates now start with a "Skip to content" link to the content region, which carries `id="workspace-main"` and `tabindex="-1"` so focus lands there; change the link text to localise it.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

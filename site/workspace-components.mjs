@@ -95,10 +95,13 @@ function nav(label, links = navLinks) {
   return `<nav aria-label="${label}">${links.map(([text, href]) => `<a href="${href}">${text}</a>`).join("")}</nav>`;
 }
 
+const skipLinkNotes = "Keep the mero-skip-link as the shell's first focusable element so keyboard users can pass the navigation. It stays hidden until it receives keyboard focus. Its href names the id of the content region, which has tabindex=\"-1\" so following the link moves focus there. When the shell is the whole page, make that region the page's main element, keeping its id and tabindex. To localise the label, change the link text in your template, for example to Naar inhoud; Mero adds no text of its own.";
+
 function appLayout(sidebarOnly = false) {
   return `<section class="mero-ws-shell" data-mero-ws-shell aria-label="Studio workspace">
+  <a class="mero-skip-link" href="#workspace-main">Skip to content</a>
   <aside class="mero-ws-side"><strong>Studio North</strong>${nav("Workspace sidebar")}</aside>
-  <div class="mero-ws-shell-main">
+  <div class="mero-ws-shell-main" id="workspace-main" tabindex="-1">
     <button class="${actionClass} mero-ws-mobile-nav" type="button" data-mero-ws-open>Open navigation</button>
     <header><small>Studio North</small><h2>${sidebarOnly ? "Workspace" : "Release room"}</h2></header>
     <div class="mero-ws-summary"><span class="mero-ws-dot"></span><div><strong>Spring collection</strong><small>Photography approved</small></div></div>
@@ -202,8 +205,8 @@ export const groups = [
     component("joined-filter", "Joined Filter", "Search and filter releases with one server request.", joinedFilter),
   ]},
   { name: "Workspace navigation", items: [
-    component("app-layout","App Layout","A responsive workspace with a sidebar, content area and mobile navigation drawer.",appLayout()),
-    component("sidebar","Sidebar","Navigate the workspace from a side rail that becomes a drawer at narrow widths.",appLayout(true)),
+    component("app-layout","App Layout","A responsive workspace with a sidebar, content area and mobile navigation drawer.",appLayout(),skipLinkNotes),
+    component("sidebar","Sidebar","Navigate the workspace from a side rail that becomes a drawer at narrow widths.",appLayout(true),skipLinkNotes),
     component("navbar","Navbar","Place the workspace name and destinations in a wrapping top bar.",`<header class="mero-ws-navbar"><strong>Studio North</strong>${nav("Primary navigation")}</header>`),
     component("command","Command","Search local destinations and actions, then use the arrows and Enter to execute.",command,"Built on core dialog[data-mero-command] with local data-mero-combo filtering. Click the trigger or press Cmd/Ctrl K. Escape closes the results, then the dialog, and returns focus to where you were working."),
     component("context-menu","Context Menu","Open item actions with the visible button, a secondary click, or Shift F10.",contextMenu),

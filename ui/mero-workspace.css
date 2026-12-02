@@ -69,6 +69,8 @@
 .mero-ws-shell-main { min-width:0; padding:1.25rem; display:grid; gap:1rem; align-content:start; }
 .mero-ws-shell h2,.mero-ws-split h2,.mero-ws-wizard h2 { margin:.1rem 0 .5rem; font-size:1.18rem; font-weight:630; letter-spacing:-.035em; }
 .mero-ws-shell-main>a { justify-self:start; }
+/* The skip link target takes focus only to move the reading position; it is not a control. */
+.mero-ws-shell-main:focus { outline:none; }
 .mero-ws-summary,.mero-ws-navbar,.mero-ws-context-row,.mero-ws-command-head,.mero-ws-launch { display:flex; align-items:center; gap:.8rem; }
 .mero-ws-dot { width:.5rem; height:.5rem; border-radius:100%; background:var(--mero-success); }
 .mero-ws-mobile-nav { display:none; }
