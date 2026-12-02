@@ -163,13 +163,15 @@ test("issue #83 review: autosave ends on the latest order and a swapped row resy
     await tab.keyboard.press("Alt+ArrowDown");
     // Bounded by the page's 5 s default timeout, so a missing save fails instead of hanging.
     await firstPost;
+    const finalPost = tab.waitForRequest(request => request.url().endsWith("/demo/collections/order") && new URLSearchParams(request.postData() ?? "").getAll("order").join(",") === "de,fr,nl,en");
     await tab.keyboard.press("Alt+ArrowDown");
     await tab.keyboard.press("Alt+ArrowDown");
     const order = await tab.evaluate(() => [...document.querySelectorAll(".mero-list-view > a")].map(row => row.dataset.meroReorderId).join(","));
     assert.equal(order, "de,fr,nl,en");
     release();
     await tab.waitForFunction(() => document.querySelector("#reorder-list-result").textContent === "Saved");
-    await tab.waitForTimeout(300);
+    // The final save's response arrives only after the route recorded it.
+    await (await finalPost).response();
     assert.equal(posts.at(-1), order, `posts: ${posts.join(" | ")}`);
 
     // Replacing the first row with an htmx swap marks its Move up disabled again.
