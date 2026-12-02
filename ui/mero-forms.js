@@ -608,9 +608,12 @@
       branch.hidden = !show;
       if (branch.hasAttribute("data-mero-show-when-keep-enabled")) continue;
       if (branch.tagName === "FIELDSET") {
-        // A saving dialog's close controls stay locked; its release re-applies the branch.
-        if (branch.disabled !== !show && !(show && [...branch.querySelectorAll("[data-mero-close]")].some(saveLocked))) {
+        if (branch.disabled !== !show) {
           branch.disabled = !show;
+          // A saving dialog keeps its close controls locked; its release restores them.
+          if (show) for (const closer of branch.querySelectorAll("[data-mero-close]")) {
+            if (saveLocked(closer) && !closer.disabled) { closer.disabled = true; dialogLocks.get(closer.closest("dialog")).closers.push(closer); }
+          }
           for (const control of branch.elements) if (names.has(control.name)) cache.delete(control.name);
         }
       } else {

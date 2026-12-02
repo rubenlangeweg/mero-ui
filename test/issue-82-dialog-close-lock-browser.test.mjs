@@ -239,6 +239,7 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
           <button id="save-close-c" data-mero-close disabled>Save C and close</button>
           <select id="c-mode" name="mode" aria-label="Mode"><option value="a">a</option><option value="b">b</option></select>
           <div data-mero-show-when="mode=b" hidden><button id="branch-close" type="button" data-mero-close>Done</button></div>
+          <fieldset data-mero-show-when="mode=b" hidden><input id="branch-field" name="note" aria-label="Note"><button id="fieldset-close" type="button" data-mero-close>Close</button></fieldset>
         </form>
       </dialog>
     </body></html>`;
@@ -310,9 +311,12 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     await submit("b");
     await page.locator("#c-mode").selectOption("b");
     assert.equal(await page.locator("#branch-close").evaluate(button => button.disabled), true, "a revealed branch does not unlock its close control mid-save");
+    assert.equal(await page.locator("#fieldset-close").evaluate(button => button.disabled), true, "nor does a revealed fieldset");
+    assert.equal(await page.locator("#branch-field").evaluate(input => input.matches(":disabled")), false, "the revealed fieldset's fields are editable mid-save");
     release.b();
     await settled("b");
     assert.equal(await page.locator("#branch-close").evaluate(button => button.disabled), false);
+    assert.equal(await page.locator("#fieldset-close").evaluate(button => button.disabled), false);
     await page.locator("#c-mode").selectOption("a");
 
     // A close queued for one opening does not close the dialog after the host closes and reopens it.
