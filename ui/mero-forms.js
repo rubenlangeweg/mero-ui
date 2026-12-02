@@ -443,9 +443,7 @@
     for (const control of form.elements) {
       if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) continue;
       if (clearPwd && control.matches("input[type=password]")) continue;
-      if (control.matches("input[type=checkbox], input[type=radio]")) fields.set(control, control.checked);
-      else if (control.matches("select")) fields.set(control, selectSnapshot(control));
-      else fields.set(control, control.value);
+      fields.set(control, fieldValue(control));
     }
     const multis = new Map();
     const multiChips = new Map();
@@ -457,32 +455,17 @@
     return { fields, multis, multiChips };
   }
 
-  // Server-rendered defaults, normalized by resetting detached copies (a range's midpoint, a select's first option).
+  const fieldValue = control => control.matches("input[type=checkbox], input[type=radio]") ? control.checked : control.matches("select") ? selectSnapshot(control) : control.value;
+
+  // Server-rendered defaults, read by resetting detached copies (a range's midpoint, a select's first option).
   function defaultsSnapshot(form) {
-    const clearPwd = form.hasAttribute("data-mero-clear-passwords");
-    const controls = [...form.elements].filter(control => !control.closest?.("[data-mero-multiselect]") && isTrackableField(control) &&
-      !(clearPwd && control.matches("input[type=password]")));
+    const snapshot = snapshotForm(form);
     const probe = document.createElement("form");
-    const copies = controls.map(control => {
-      const copy = control.cloneNode(true);
-      copy.removeAttribute("form");
-      return copy;
-    });
-    probe.append(...copies);
+    for (const control of snapshot.fields.keys()) probe.appendChild(control.cloneNode(true)).removeAttribute("form");
     // A control named "reset" shadows probe.reset.
     HTMLFormElement.prototype.reset.call(probe);
-    const fields = new Map(controls.map((control, index) => {
-      const copy = copies[index];
-      return [control, copy.matches("input[type=checkbox], input[type=radio]") ? copy.checked : copy.matches("select") ? selectSnapshot(copy) : copy.value];
-    }));
-    const multis = new Map();
-    const multiChips = new Map();
-    for (const multi of form.querySelectorAll("[data-mero-multiselect]")) {
-      multis.set(multi, multiSnapshot(multi));
-      const chips = lifecycle.captureMultiChips?.(multi);
-      if (chips) multiChips.set(multi, chips);
-    }
-    return { fields, multis, multiChips };
+    [...snapshot.fields.keys()].forEach((control, index) => snapshot.fields.set(control, fieldValue(probe.children[index])));
+    return snapshot;
   }
 
   function indexFormControls(form, names) {
@@ -681,21 +664,28 @@
     const source = event.detail.task?.sourceElement;
     const root = event.target;
     const rendered = (event.detail.newContent ?? []).filter(node => node instanceof Element && node.isConnected);
-    const innerOf = /^inner(HTML|Morph)$/.test(event.detail.task?.swapSpec?.style ?? "") ? root : null;
-    // Skipped or preserved subtrees keep their baseline.
+    const style = event.detail.task?.swapSpec?.style ?? "";
+    const morph = style.endsWith("Morph");
+    const innerOf = /^inner(HTML|Morph)$/.test(style) ? root : null;
+    // Morph-skipped or preserved subtrees keep their baseline.
+    const prefix = window.htmx?.config?.prefix;
+    const holders = (morph ? "morph-skip,morph-skip-children,preserve" : "preserve").split(",")
+      .map(name => `[hx-${name}]` + (prefix ? `,[${prefix}${name}]` : "")).join();
+    const rerendered = node => node === innerOf || innerOf?.contains(node) || rendered.some(top => top.contains(node));
     const kept = node => {
-      const holder = node.closest("[hx-morph-skip], [hx-morph-skip-children], [hx-preserve]");
-      return Boolean(holder) && (holder === innerOf || innerOf?.contains(holder) || rendered.some(top => top.contains(holder)));
+      const holder = node.closest(holders);
+      return Boolean(holder) && (holder === innerOf ? morph : rerendered(holder));
     };
+    const fresh = node => rerendered(node) && !kept(node);
     const forms = [...(root.matches?.("form[data-mero-dirty]") ? [root] : []), ...(root.querySelectorAll?.("form[data-mero-dirty]") ?? [])];
     for (const form of forms) {
       const previous = formBaselines.get(form);
-      if (!previous || source === form || source?.form === form || kept(form) ||
-        !(form === innerOf || rendered.some(node => node.contains(form)))) continue;
+      if (!previous || source === form || source?.form === form || !fresh(form)) continue;
       const snapshot = defaultsSnapshot(form);
-      for (const [control] of snapshot.fields) if (kept(control) && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
+      // So do controls outside the swap (form="…").
+      for (const [control] of snapshot.fields) if (!fresh(control) && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
       for (const [multi] of snapshot.multis) {
-        if (!kept(multi)) continue;
+        if (fresh(multi) && !multi.querySelector(holders)) continue;
         snapshot.multiChips.delete(multi);
         if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
       }
