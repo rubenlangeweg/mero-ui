@@ -10,7 +10,7 @@ const playwright = await import(browserConfig.playwrightModule || "playwright").
 });
 
 test("issue #82: a dialog cannot be dismissed while its data-mero-form request is pending",
-  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+  { skip: !playwright && "Install Playwright to run the browser regression", timeout: 60_000 }, async t => {
     const engine = browserConfig.engine || "chromium";
     const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
     t.after(() => browser.close());
@@ -99,7 +99,7 @@ test("issue #82: a dialog cannot be dismissed while its data-mero-form request i
   });
 
 test("issue #82: overlapping saves keep the dialog locked until the last settles, including link closers and a held backdrop press",
-  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+  { skip: !playwright && "Install Playwright to run the browser regression", timeout: 60_000 }, async t => {
     const engine = browserConfig.engine || "chromium";
     const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
     t.after(() => browser.close());
@@ -203,7 +203,7 @@ test("issue #82: overlapping saves keep the dialog locked until the last settles
   });
 
 test("issue #82: a save that closes the dialog waits for the dialog's other pending request, and restored sibling buttons keep their dirty rule",
-  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+  { skip: !playwright && "Install Playwright to run the browser regression", timeout: 60_000 }, async t => {
     const engine = browserConfig.engine || "chromium";
     const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
     t.after(() => browser.close());
@@ -294,5 +294,15 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     await settled("b");
     assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), true, "the clean form's button stays disabled");
     assert.equal(await isOpen(), true, "a failed save does not close the dialog");
+
+    // A close queued for one opening does not close the dialog after the host closes and reopens it.
+    await submit("a");
+    await submit("b");
+    release.a();
+    await settled("a");
+    await page.locator("#edit").evaluate(dialog => { dialog.close(); dialog.showModal(); });
+    release.b();
+    await settled("b");
+    assert.equal(await isOpen(), true, "the reopened dialog stays open");
     assert.deepEqual(errors, []);
   });

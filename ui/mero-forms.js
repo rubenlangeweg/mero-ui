@@ -35,6 +35,8 @@
   const confirmSelector = "form[data-mero-form][data-mero-confirm]";
   const requesting = new WeakMap();
   const dialogLocks = new WeakMap();
+  // A deferred save-close belongs to the opening that queued it: closing the dialog drops it.
+  const reopened = new MutationObserver(records => records.forEach((record) => { if (record.oldValue !== null) delete dialogLocks.get(record.target)?.close; }));
   const lockedControls = new WeakSet();
   const isLocked = el => {
     for (let node = el; node; node = node.parentElement) if (lockedControls.has(node)) return true;
@@ -206,6 +208,7 @@
           !("disabled" in closer && closer.disabled));
         closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = true; else closer.inert = true; });
         dialogLocks.set(dialog, lock = { count: 0, closers });
+        reopened.observe(dialog, { attributeFilter: ["open"], attributeOldValue: true });
       }
       lock.count++;
     }
