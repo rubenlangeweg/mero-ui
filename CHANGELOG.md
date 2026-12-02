@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Dialog closers can submit:** a `data-mero-close` submit button whose form is not `method="dialog"` (including a form reached through `form=`) now closes its dialog and still submits the form; plain closers, link closers and closers in `method="dialog"` forms or with `formmethod="dialog"` still only close.
+- **Dialog closers can submit:** a `data-mero-close` submit button now closes its dialog and still submits its form (including a form reached through `form=`) unless the effective method is `dialog`: the button's `formmethod` when set, otherwise the form's `method`. So `formmethod="dialog"` in a POST form only closes, `formmethod="post"` in a `method="dialog"` form submits, and plain and link closers still only close.
 
 ## 1.1.0 · 29 November 2026
 

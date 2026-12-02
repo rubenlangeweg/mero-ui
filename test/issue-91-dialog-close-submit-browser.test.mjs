@@ -39,6 +39,13 @@ test("issue #91: a data-mero-close submit button closes its dialog and still sub
           <button type="submit" id="native-submit" data-mero-close="ok">OK</button>
         </form>
       </dialog>
+      <dialog class="mero-dialog" id="shadowed">
+        <form id="shadowed-form" method="dialog">
+          <input type="hidden" name="method" value="post">
+          <button type="submit" id="shadowed-submit" data-mero-close="kept">Keep</button>
+          <button type="submit" id="shadowed-formmethod" formmethod="post" data-mero-close="sent">Send</button>
+        </form>
+      </dialog>
       <dialog class="mero-dialog" id="linked">
         <a href="#elsewhere" id="link-close" data-mero-close>Close</a>
       </dialog>
@@ -59,7 +66,7 @@ test("issue #91: a data-mero-close submit button closes its dialog and still sub
       // Record the submission and stop navigation so the page stays inspectable.
       document.addEventListener("submit", event => {
         window.submits.push({ form: event.target.id, submitter: event.submitter?.id ?? null });
-        if (event.target.method !== "dialog") event.preventDefault();
+        event.preventDefault();
       });
     });
 
@@ -85,6 +92,11 @@ test("issue #91: a data-mero-close submit button closes its dialog and still sub
       { open: false, returnValue: "later", submits: [], hash: "" }, "formmethod=dialog keeps the closer from submitting");
     assert.deepEqual(await run("native", "native-submit"),
       { open: false, returnValue: "ok", submits: [], hash: "" }, "a closer in a method=dialog form closes as before");
+    assert.deepEqual(await run("shadowed", "shadowed-submit"),
+      { open: false, returnValue: "kept", submits: [], hash: "" }, "a field named method does not hide a method=dialog form");
+    assert.deepEqual(await run("shadowed", "shadowed-formmethod"),
+      { open: false, returnValue: "sent", submits: [{ form: "shadowed-form", submitter: "shadowed-formmethod" }], hash: "" },
+      "formmethod=post on a closer in a method=dialog form submits");
     assert.deepEqual(await run("linked", "link-close"),
       { open: false, returnValue: "", submits: [], hash: "" }, "a link closer does not navigate");
     assert.deepEqual(errors, []);
