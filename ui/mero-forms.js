@@ -35,8 +35,10 @@
   const confirmSelector = "form[data-mero-form][data-mero-confirm]";
   const requesting = new WeakMap();
   const dialogLocks = new WeakMap();
-  // A deferred save-close belongs to the opening that queued it: closing the dialog drops it.
-  const reopened = new MutationObserver(records => records.forEach((record) => { if (record.oldValue !== null) delete dialogLocks.get(record.target)?.close; }));
+  // A deferred save-close belongs to the opening that queued it: closing the dialog drops it,
+  // re-setting open on an open dialog does not.
+  const dropStaleClose = records => records.forEach((record) => { if (record.oldValue === null || !record.target.open) delete dialogLocks.get(record.target)?.close; });
+  const reopened = new MutationObserver(dropStaleClose);
   const lockedControls = new WeakSet();
   const isLocked = el => {
     for (let node = el; node; node = node.parentElement) if (lockedControls.has(node)) return true;
@@ -302,10 +304,11 @@
     form.removeAttribute("aria-busy");
     const lock = active?.dialog && dialogLocks.get(active.dialog);
     if (lock && --lock.count === 0) {
+      dropStaleClose(reopened.takeRecords());
       dialogLocks.delete(active.dialog);
       lock.closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = false; else closer.inert = false; });
       // Other forms' restored buttons follow their own rules; a deferred save-close runs now.
-      for (const closer of lock.closers) if (closer.form && closer.form !== form) initForms(closer.form);
+      for (const other of new Set([...active.dialog.querySelectorAll("[data-mero-close]")].map(closer => closer.form))) if (other && other !== form) initForms(other);
       if (lock.close) window.MeroUI.close(active.dialog, lock.close);
     }
     // A submit button that also closes the dialog stays disabled until the dialog's last request settles.
@@ -623,7 +626,8 @@
       const dirty = changed(form);
       if (!requesting.has(form)) {
         for (const button of form.querySelectorAll("button:not([type]), [type=submit], [type=image]")) {
-          if (!button.closest("[data-mero-show-when][hidden]")) button.disabled = !dirty;
+          // The dialog lock keeps close controls disabled until its last request settles.
+          if (!button.closest("[data-mero-show-when][hidden]") && !(button.matches("[data-mero-close]") && savingDialog(button.closest("dialog")))) button.disabled = !dirty;
         }
       }
       const previous = dirtyStates.get(form);

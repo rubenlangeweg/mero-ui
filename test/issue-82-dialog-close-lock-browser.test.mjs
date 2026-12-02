@@ -286,6 +286,8 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     await page.locator("#c-input").fill("2");
     assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), false);
     await submit("b");
+    await page.locator("#c-input").fill("3");
+    assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), true, "editing a dirty sibling does not unlock its close button mid-save");
     await page.locator("#c-input").evaluate(input => {
       input.value = "1";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -294,6 +296,14 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     await settled("b");
     assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), true, "the clean form's button stays disabled");
     assert.equal(await isOpen(), true, "a failed save does not close the dialog");
+    // A clean sibling made dirty mid-save gets its close button once the lock releases.
+    await submit("b");
+    await page.locator("#c-input").fill("2");
+    assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), true);
+    release.b();
+    await settled("b");
+    assert.equal(await page.locator("#save-close-c").evaluate(button => button.disabled), false);
+    await page.locator("#c-input").fill("1");
 
     // A close queued for one opening does not close the dialog after the host closes and reopens it.
     await submit("a");
@@ -304,5 +314,29 @@ test("issue #82: a save that closes the dialog waits for the dialog's other pend
     release.b();
     await settled("b");
     assert.equal(await isOpen(), true, "the reopened dialog stays open");
+
+    // So does one reopened synchronously by a listener on the final request.
+    await submit("a");
+    await submit("b");
+    release.a();
+    await settled("a");
+    await page.locator("#form-b").evaluate(form => form.addEventListener("htmx:finally:request", () => {
+      const dialog = form.closest("dialog");
+      dialog.close();
+      dialog.showModal();
+    }, { once: true }));
+    release.b();
+    await settled("b");
+    assert.equal(await isOpen(), true, "a dialog reopened in the final request's listener stays open");
+
+    // Setting open again on the open dialog keeps the queued close.
+    await submit("a");
+    await submit("b");
+    release.a();
+    await settled("a");
+    await page.locator("#edit").evaluate(dialog => dialog.setAttribute("open", ""));
+    release.b();
+    await settled("b");
+    await page.waitForFunction(() => !document.getElementById("edit").open);
     assert.deepEqual(errors, []);
   });
