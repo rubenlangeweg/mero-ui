@@ -750,6 +750,13 @@
     for (const multi of matching(root, "[data-mero-multiselect]", true)) initMultiselect(multi);
     localizeTimes(root);
     syncShortcuts(root);
+    // The native input stays visible until this runs, so a page without scripts still shows the chosen file.
+    // Echo the input's current files, so hiding the native name loses nothing and a fresh input clears a stale name.
+    for (const zone of matching(root, "[data-mero-drop]")) {
+      const input = zone.querySelector('input[type="file"]');
+      if (input) echoFiles(input);
+      zone.setAttribute("data-mero-drop-ready", "");
+    }
     for (const dialog of matching(root, "dialog[data-mero-autoopen]")) {
       if (autoOpened.has(dialog)) continue;
       autoOpened.add(dialog);
@@ -1063,6 +1070,54 @@
       event.preventDefault();
       chooseOption(list, target);
     }
+  });
+
+  // File Input and Drop Zone. Works on any file input, whatever its name: the echo lists its files
+  // and a drop anywhere on a data-mero-drop zone fills the input inside it, then fires change.
+  function echoFiles(input) {
+    // The zone first: a .mero-field may wrap the input inside it.
+    const echo = (input.closest("[data-mero-drop]") ?? input.closest(".mero-field"))?.querySelector("[data-mero-file-name]");
+    if (echo) echo.textContent = Array.from(input.files || [], file => file.name).join(", ");
+  }
+  function dropTarget(event) {
+    const zone = event.target.closest?.("[data-mero-drop]");
+    const input = zone?.querySelector('input[type="file"]');
+    // :disabled also covers an input inside a disabled fieldset.
+    return input && !input.matches(":disabled") ? { zone, input } : null;
+  }
+  const carriesFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
+  document.addEventListener("change", event => {
+    if (event.target.matches?.('input[type="file"]')) echoFiles(event.target);
+  });
+  document.addEventListener("reset", event => {
+    // Reset follows form ownership, so this includes inputs outside the form with form="id".
+    const inputs = Array.from(event.target.elements || []).filter(input => input.type === "file");
+    setTimeout(() => inputs.forEach(echoFiles));
+  });
+  for (const type of ["dragenter", "dragover"]) {
+    document.addEventListener(type, event => {
+      const target = dropTarget(event);
+      if (!target || !carriesFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      target.zone.setAttribute("data-dragging", "");
+    });
+  }
+  document.addEventListener("dragleave", event => {
+    const zone = event.target.closest?.("[data-mero-drop]");
+    if (zone && !zone.contains(event.relatedTarget)) zone.removeAttribute("data-dragging");
+  });
+  document.addEventListener("drop", event => {
+    event.target.closest?.("[data-mero-drop]")?.removeAttribute("data-dragging");
+    const target = dropTarget(event);
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (!target || !files.length) return;
+    event.preventDefault();
+    const transfer = new DataTransfer();
+    for (const file of target.input.multiple ? files : files.slice(0, 1)) transfer.items.add(file);
+    target.input.files = transfer.files;
+    target.input.dispatchEvent(new Event("input", { bubbles: true }));
+    target.input.dispatchEvent(new Event("change", { bubbles: true }));
   });
 
   document.addEventListener("input", event => {
