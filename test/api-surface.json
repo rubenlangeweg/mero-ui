@@ -173,6 +173,7 @@
     "configure",
     "init",
     "open",
+    "selectTab",
     "toast"
   ],
   "headers": [
@@ -196,6 +197,7 @@
     "--mero-control-padding-inline",
     "--mero-danger",
     "--mero-depth",
+    "--mero-dialog-size",
     "--mero-diff-split",
     "--mero-ease",
     "--mero-enter",

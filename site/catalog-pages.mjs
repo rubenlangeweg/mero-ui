@@ -59,5 +59,5 @@ export function standalonePage(item, search) {
     <meta name="robots" content="noindex">
     ${assetStyles(["site-fonts.css",...assets, "preview.css"])}
     ${assetScripts(assets)}
-    </head><body class="doc-standalone${embedded ? " is-embedded" : ""}"><main aria-label="${esc(item.name)} preview">${embedded ? "" : `<h1 class="doc-preview-title">${esc(item.name)}</h1>`}${demo}</main></body></html>`;
+    </head><body class="doc-standalone${embedded ? " is-embedded" : ""}"><main aria-label="${esc(item.name)} preview">${embedded || /<h1\b/.test(demo) ? "" : `<h1 class="doc-preview-title">${esc(item.name)}</h1>`}${demo}</main></body></html>`;
 }

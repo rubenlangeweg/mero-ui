@@ -57,7 +57,7 @@ export const groups = [
           <a class="mero-button mero-button-primary" href="/components/form">New environment</a>
         </div>
       </header>`,
-      "Use one per page, with the page’s h1. The description is a p inside the heading block. Actions sit at the end of the first row and wrap under the heading below 768 px. The layouts module uses the same class for its app pages.",
+      "Use one per page, with the page’s h1. A page has one h1: in an app shell it is either the header bar’s title or this Page Header, not both. When the content starts with a Page Header, a title the header bar still shows is plain text, not a heading. App Layout shows both arrangements: the Default variant puts the h1 in the header bar, and the Page Header in content variant puts it here. The description is a p inside the heading block. Actions sit at the end of the first row and wrap under the heading below 768 px. The layouts module uses the same class for its app pages.",
       [["Record", `
       <header class="mero-page-head">
         <nav class="mero-breadcrumbs" aria-label="Breadcrumb">

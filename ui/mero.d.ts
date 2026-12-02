@@ -72,6 +72,11 @@ export interface MeroToastOptions {
   trigger?: Element | null;
 }
 
+export interface MeroSelectTabOptions {
+  focus?: boolean;
+  silent?: boolean;
+}
+
 export interface MeroAPI {
   open(ref: HTMLDialogElement | string, options?: MeroOpenOptions): void;
   close(ref: HTMLDialogElement | string, options?: MeroCloseOptions): void;
@@ -79,6 +84,7 @@ export interface MeroAPI {
   init(root?: Document | Element, trigger?: Element | null): void;
   cleanup(root?: Document | Element): void;
   configure(options?: MeroConfig): MeroResolvedConfig;
+  selectTab(tab: Element, options?: MeroSelectTabOptions): boolean;
 }
 
 export interface MeroActionEventDetail {
