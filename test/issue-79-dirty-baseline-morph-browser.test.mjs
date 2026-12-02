@@ -104,9 +104,9 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
       "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
     };
-    const form = (chip, id = "f", skip = "", { formAttr = "", chipsAttr = "" } = {}) => `
+    const form = (chip, id = "f", skip = "", { formAttr = "", chipsAttr = "", listAttr = "", extra = "" } = {}) => `
       <form id="${id}" ${formAttr} data-mero-form data-mero-dirty hx-post="/save" hx-swap="none">
-        <input id="${id}-token" type="hidden" name="token" value="a">
+        <input id="${id}-token" type="hidden" name="token" value="a">${extra}
         <input id="${id}-volume" type="range" name="volume" aria-label="Volume">
         <input id="${id}-reset" name="reset" value="" aria-label="Reset reason">
         <select id="${id}-plan" name="plan" aria-label="Plan">
@@ -118,7 +118,7 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
             <li class="mero-chip" data-value="${chip}">${chip.toUpperCase()}<input type="hidden" name="tags" value="${chip}"><button type="button" aria-label="Remove" data-mero-multiselect-remove>×</button></li>
           </ul>
           <input role="combobox" aria-label="Tags" aria-expanded="false" aria-controls="${id}-tag-list">
-          <ul id="${id}-tag-list" role="listbox" hidden><li role="option" data-value="a">A</li><li role="option" data-value="b">B</li></ul>
+          <ul id="${id}-tag-list" ${listAttr} role="listbox" hidden><li role="option" data-value="a">A</li><li role="option" data-value="b">B</li></ul>
         </div>
         <button id="${id}-save" type="submit" disabled>Save</button>
       </form>`;
@@ -129,6 +129,8 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       <script defer src="/mero-forms.js"></script>
     </head><body><section id="area">${form("a")}</section><div id="fresh"></div><section id="skip-area">${form("a", "k", "hx-morph-skip")}</section>
       ${form("a", "h", "", { formAttr: "hx-morph-skip-children hx-preserve" })}${form("a", "p", "data-hx-preserve")}${form("a", "s", "", { chipsAttr: "hx-morph-skip" })}
+      ${form("a", "n", "", { extra: '<input name="children" value="a" aria-label="Children">' })}${form("a", "c", "data-keep")}
+      ${form("a", "m", "", { formAttr: "hx-morph-skip-children" })}${form("a", "l", "", { listAttr: "hx-preserve" })}
       ${form("a", "x")}<input id="x-ext" type="hidden" name="ext" form="x" value="a"></body></html>`;
 
     await page.route("http://mero.test/**", async route => {
@@ -145,6 +147,10 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       if (pathname === "/form-h") return route.fulfill({ contentType: "text/html", body: form("b", "h", "", { formAttr: "hx-morph-skip-children hx-preserve" }) });
       if (pathname === "/form-p") return route.fulfill({ contentType: "text/html", body: form("b", "p", "data-hx-preserve") });
       if (pathname === "/form-s") return route.fulfill({ contentType: "text/html", body: form("b", "s", "", { chipsAttr: "hx-morph-skip" }) });
+      if (pathname === "/form-n") return route.fulfill({ contentType: "text/html", body: form("b", "n", "", { extra: '<input name="children" value="b" aria-label="Children">' }) });
+      if (pathname === "/form-cfg") return route.fulfill({ contentType: "text/html", body: form("b", "c", "data-keep") });
+      if (pathname === "/form-m") return route.fulfill({ contentType: "text/html", body: form("b", "m", "", { formAttr: "hx-morph-skip-children" }) });
+      if (pathname === "/form-l") return route.fulfill({ contentType: "text/html", body: form("b", "l", "", { listAttr: "hx-preserve" }) });
       if (pathname === "/form-x") return route.fulfill({ contentType: "text/html", body: form("a", "x") });
       if (pathname === "/fresh") return route.fulfill({ contentType: "text/html", body: form("a", "g") });
       return route.fulfill({ status: 404, body: "" });
@@ -217,6 +223,33 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
     await swap("/form-h", "#h", "innerHTML", "#h > *");
     assert.equal(await page.evaluate(() => document.querySelector("#h-chips [data-value]")?.dataset.value), "b");
     assert.equal(await saveDisabled("h"), true, "an innerHTML swap of a skip-children form rebases it");
+
+    // A control named "children" does not break reading the new defaults.
+    await swap("/form-n", "#n", "outerMorph");
+    assert.equal(await page.evaluate(() => document.querySelector("#n-chips [data-value]")?.dataset.value), "b");
+    assert.equal(await saveDisabled("n"), true, "a form with a control named children rebases");
+
+    // A multi-select kept by a configured htmx.config.morphSkip selector keeps its unsaved chips dirty.
+    await page.evaluate(() => {
+      window.htmx.config.morphSkip = "[hx-morph-skip],[data-keep]";
+      document.querySelector("#c-chips").replaceChildren();
+      document.getElementById("c").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await saveDisabled("c"), false);
+    await swap("/form-cfg", "#c", "outerMorph");
+    await page.evaluate(() => { window.htmx.config.morphSkip = "[hx-morph-skip]"; });
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#c-chips [data-value]").length), 0, "the configured skip kept its local chips");
+    assert.equal(await saveDisabled("c"), false, "a configured morph-skip edit stays unsaved");
+
+    // innerMorph morphs the target's children despite its own hx-morph-skip-children, so it rebases.
+    await swap("/form-m", "#m", "innerMorph", "#m > *");
+    assert.equal(await page.evaluate(() => document.querySelector("#m-chips [data-value]")?.dataset.value), "b");
+    assert.equal(await saveDisabled("m"), true, "an inner morph of a skip-children form rebases it");
+
+    // A preserved option list does not hold back the re-rendered chips.
+    await swap("/form-l", "#l", "outerMorph");
+    assert.equal(await page.evaluate(() => document.querySelector("#l-chips [data-value]")?.dataset.value), "b");
+    assert.equal(await saveDisabled("l"), true, "a preserved listbox does not keep the old chip baseline");
 
     // A form="x" control outside the morphed form keeps its unsaved value dirty.
     await page.evaluate(() => {

@@ -457,14 +457,17 @@
 
   const fieldValue = control => control.matches("input[type=checkbox], input[type=radio]") ? control.checked : control.matches("select") ? selectSnapshot(control) : control.value;
 
-  // Server-rendered defaults, read by resetting detached copies (a range's midpoint, a select's first option).
+  // Server-rendered defaults, read by resetting detached copies.
   function defaultsSnapshot(form) {
     const snapshot = snapshotForm(form);
     const probe = document.createElement("form");
-    for (const control of snapshot.fields.keys()) probe.appendChild(control.cloneNode(true)).removeAttribute("form");
-    // A control named "reset" shadows probe.reset.
+    const controls = [...snapshot.fields.keys()];
+    const copies = controls.map(control => control.cloneNode(true));
+    for (const copy of copies) copy.removeAttribute("form");
+    // Named controls shadow form members.
+    probe.replaceChildren(...copies);
     HTMLFormElement.prototype.reset.call(probe);
-    [...snapshot.fields.keys()].forEach((control, index) => snapshot.fields.set(control, fieldValue(probe.children[index])));
+    controls.forEach((control, index) => snapshot.fields.set(control, fieldValue(copies[index])));
     return snapshot;
   }
 
@@ -665,16 +668,14 @@
     const root = event.target;
     const rendered = (event.detail.newContent ?? []).filter(node => node instanceof Element && node.isConnected);
     const style = event.detail.task?.swapSpec?.style ?? "";
-    const morph = style.endsWith("Morph");
     const innerOf = /^inner(HTML|Morph)$/.test(style) ? root : null;
-    // Morph-skipped or preserved subtrees keep their baseline.
-    const prefix = window.htmx?.config?.prefix;
-    const holders = (morph ? "morph-skip,morph-skip-children,preserve" : "preserve").split(",")
-      .map(name => `[hx-${name}]` + (prefix ? `,[${prefix}${name}]` : "")).join();
+    // Morph-skipped or preserved subtrees (not the inner target itself) keep their baseline.
+    const { prefix, morphSkip, morphSkipChildren } = window.htmx?.config ?? {};
+    const holders = ["[hx-preserve]", prefix && `[${prefix}preserve]`, ...(style.endsWith("Morph") ? [morphSkip, morphSkipChildren] : [])].filter(Boolean).join();
     const rerendered = node => node === innerOf || innerOf?.contains(node) || rendered.some(top => top.contains(node));
     const kept = node => {
       const holder = node.closest(holders);
-      return Boolean(holder) && (holder === innerOf ? morph : rerendered(holder));
+      return Boolean(holder) && holder !== innerOf && rerendered(holder);
     };
     const fresh = node => rerendered(node) && !kept(node);
     const forms = [...(root.matches?.("form[data-mero-dirty]") ? [root] : []), ...(root.querySelectorAll?.("form[data-mero-dirty]") ?? [])];
@@ -685,7 +686,8 @@
       // So do controls outside the swap (form="…").
       for (const [control] of snapshot.fields) if (!fresh(control) && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
       for (const [multi] of snapshot.multis) {
-        if (fresh(multi) && !multi.querySelector(holders)) continue;
+        const chips = multi.querySelector("[data-mero-multiselect-chips]") ?? multi;
+        if (fresh(chips) && !chips.querySelector(holders)) continue;
         snapshot.multiChips.delete(multi);
         if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
       }
