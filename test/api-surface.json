@@ -172,6 +172,7 @@
     "configure",
     "init",
     "open",
+    "selectTab",
     "toast"
   ],
   "headers": [
