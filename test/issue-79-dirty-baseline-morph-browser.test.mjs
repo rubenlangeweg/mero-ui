@@ -122,6 +122,12 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
         </div>
         <button id="${id}-save" type="submit" disabled>Save</button>
       </form>`;
+    // The submit button carries the request, so a 422 morph that renames it replaces the source element.
+    const rejectForm = (title, button) => `
+      <form id="t" data-mero-form data-mero-dirty>
+        <input id="t-title" name="title" value="${title}" aria-label="Title">
+        <button id="${button}" type="submit" hx-post="/reject" hx-target="#t" hx-swap="outerMorph">Save</button>
+      </form>`;
     const html = `<!doctype html><html lang="en"><head>
       <link rel="stylesheet" href="/mero.css">
       <script src="/htmx.js"></script>
@@ -131,6 +137,7 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       ${form("a", "h", "", { formAttr: "hx-morph-skip-children hx-preserve" })}${form("a", "p", "data-hx-preserve")}${form("a", "s", "", { chipsAttr: "hx-morph-skip" })}
       ${form("a", "n", "", { extra: '<input name="children" value="a" aria-label="Children">' })}${form("a", "c", "data-keep")}
       ${form("a", "m", "", { formAttr: "hx-morph-skip-children" })}${form("a", "l", "", { listAttr: "hx-preserve" })}
+      ${form("a", "r")}${form("a", "i", "", { extra: '<input id="i-note" name="note" value="a" hx-morph-skip-children aria-label="Note">' })}${form("a", "v", "", { chipsAttr: "data-veto" })}${rejectForm("a", "t-save")}
       ${form("a", "x")}<input id="x-ext" type="hidden" name="ext" form="x" value="a"></body></html>`;
 
     await page.route("http://mero.test/**", async route => {
@@ -151,6 +158,10 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       if (pathname === "/form-cfg") return route.fulfill({ contentType: "text/html", body: form("b", "c", "data-keep") });
       if (pathname === "/form-m") return route.fulfill({ contentType: "text/html", body: form("b", "m", "", { formAttr: "hx-morph-skip-children" }) });
       if (pathname === "/form-l") return route.fulfill({ contentType: "text/html", body: form("b", "l", "", { listAttr: "hx-preserve" }) });
+      if (pathname === "/form-r") return route.fulfill({ contentType: "text/html", body: form("b", "r", "hx-preserve") });
+      if (pathname === "/form-i") return route.fulfill({ contentType: "text/html", body: form("b", "i", "", { extra: '<input id="i-note" name="note" value="b" hx-morph-skip-children aria-label="Note">' }) });
+      if (pathname === "/form-v") return route.fulfill({ contentType: "text/html", body: form("b", "v", "", { chipsAttr: "data-veto" }) });
+      if (pathname === "/reject") return route.fulfill({ status: 422, contentType: "text/html", body: rejectForm("x", "t-retry") });
       if (pathname === "/form-x") return route.fulfill({ contentType: "text/html", body: form("a", "x") });
       if (pathname === "/fresh") return route.fulfill({ contentType: "text/html", body: form("a", "g") });
       return route.fulfill({ status: 404, body: "" });
@@ -250,6 +261,35 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
     await swap("/form-l", "#l", "outerMorph");
     assert.equal(await page.evaluate(() => document.querySelector("#l-chips [data-value]")?.dataset.value), "b");
     assert.equal(await saveDisabled("l"), true, "a preserved listbox does not keep the old chip baseline");
+
+    // hx-preserve only in the response still restores the old widget, so its unsaved chips stay dirty.
+    // So does a chip list whose morph an extension vetoes.
+    await page.evaluate(() => window.htmx.registerExtension("veto", { htmx_before_morph_node: node => !node.matches?.("[data-veto]") }));
+    for (const id of ["r", "v"]) {
+      await page.evaluate(id => {
+        document.querySelector(`#${id}-chips`).replaceChildren();
+        document.getElementById(id).dispatchEvent(new Event("change", { bubbles: true }));
+      }, id);
+      assert.equal(await saveDisabled(id), false);
+      await swap(`/form-${id}`, `#${id}`, "outerMorph");
+      assert.equal(await page.evaluate(id => document.querySelectorAll(`#${id}-chips [data-value]`).length, id), 0, `#${id} kept its local chips`);
+      assert.equal(await saveDisabled(id), false, `#${id}: an edit htmx did not re-render stays unsaved`);
+    }
+
+    // hx-morph-skip-children on an input still lets the morph update its value attribute, so it rebases.
+    await swap("/form-i", "#i", "outerMorph");
+    assert.equal(await page.evaluate(() => document.getElementById("i-note").value), "b");
+    assert.equal(await saveDisabled("i"), true, "a skip-children input rebases on its new default");
+
+    // A 422 morph that replaces the submitting button does not rebase the rejected draft as saved.
+    await page.fill("#t-title", "x");
+    assert.equal(await saveDisabled("t"), false);
+    await page.evaluate(() => new Promise(resolve => {
+      document.addEventListener("htmx:finally:request", () => setTimeout(resolve), { once: true });
+      document.getElementById("t-save").click();
+    }));
+    assert.equal(await page.evaluate(() => document.getElementById("t-title").value), "x");
+    assert.equal(await page.locator("#t-retry").evaluate(button => button.disabled), false, "the rejected draft stays unsaved");
 
     // A form="x" control outside the morphed form keeps its unsaved value dirty.
     await page.evaluate(() => {

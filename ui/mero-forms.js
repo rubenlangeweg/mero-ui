@@ -661,40 +661,41 @@
     if (stateForms(event.target).length) setTimeout(() => updateForm(event.target));
   });
   // Swapped-in forms, and forms released after a request, which re-enables their submit buttons.
-  // A swap that re-rendered a tracked form rebases it, and its multi-select Reset, on the new defaults.
-  // Its own request keeps the submitted snapshot (mero:form-saved).
-  document.addEventListener("htmx:after:settle", event => {
-    const source = event.detail.task?.sourceElement;
-    const root = event.target;
-    const rendered = (event.detail.newContent ?? []).filter(node => node instanceof Element && node.isConnected);
-    const style = event.detail.task?.swapSpec?.style ?? "";
-    const innerOf = /^inner(HTML|Morph)$/.test(style) ? root : null;
-    // Morph-skipped or preserved subtrees (not the inner target itself) keep their baseline.
-    const { prefix, morphSkip, morphSkipChildren } = window.htmx?.config ?? {};
-    const holders = ["[hx-preserve]", prefix && `[${prefix}preserve]`, ...(style.endsWith("Morph") ? [morphSkip, morphSkipChildren] : [])].filter(Boolean).join();
-    const rerendered = node => node === innerOf || innerOf?.contains(node) || rendered.some(top => top.contains(node));
-    const kept = node => {
-      const holder = node.closest(holders);
-      return Boolean(holder) && holder !== innerOf && rerendered(holder);
-    };
-    const fresh = node => rerendered(node) && !kept(node);
-    const forms = [...(root.matches?.("form[data-mero-dirty]") ? [root] : []), ...(root.querySelectorAll?.("form[data-mero-dirty]") ?? [])];
-    for (const form of forms) {
-      const previous = formBaselines.get(form);
-      if (!previous || source === form || source?.form === form || !fresh(form)) continue;
+  // Each swap first records tracked forms' server defaults and elements; on settle, only new controls and
+  // changed defaults rebase, so preserved, skipped or untouched ones keep theirs.
+  // The swapping request's own form keeps its submitted snapshot (mero:form-saved).
+  const swapDefaults = new WeakMap();
+  const chipList = multi => multi.querySelector("[data-mero-multiselect-chips]");
+  document.addEventListener("htmx:before:swap", event => {
+    const { ctx, tasks } = event.detail;
+    const source = ctx.sourceElement;
+    const own = [formRequests.get(ctx), source, source?.form];
+    const before = new Map();
+    for (const form of document.querySelectorAll("form[data-mero-dirty]")) {
+      if (own.includes(form) || !formBaselines.has(form)) continue;
       const snapshot = defaultsSnapshot(form);
-      // So do controls outside the swap (form="…").
-      for (const [control] of snapshot.fields) if (!fresh(control) && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
-      for (const [multi] of snapshot.multis) {
-        const chips = multi.querySelector("[data-mero-multiselect-chips]") ?? multi;
-        if (fresh(chips) && !chips.querySelector(holders)) continue;
+      snapshot.lists = new Map([...snapshot.multis.keys()].map(multi => [multi, chipList(multi)]));
+      before.set(form, snapshot);
+    }
+    for (const task of tasks) swapDefaults.set(task, before);
+  });
+  document.addEventListener("htmx:after:settle", event => {
+    for (const [form, before] of swapDefaults.get(event.detail.task) ?? []) {
+      const previous = formBaselines.get(form);
+      if (!form.isConnected) continue;
+      const snapshot = defaultsSnapshot(form);
+      for (const [control, value] of snapshot.fields) {
+        if (before.fields.get(control) === value && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
+      }
+      for (const [multi, value] of snapshot.multis) {
+        if (before.multis.get(multi) !== value || before.lists.get(multi) !== chipList(multi)) continue;
         snapshot.multiChips.delete(multi);
         if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
       }
       formBaselines.set(form, snapshot);
       for (const [multi, chips] of snapshot.multiChips) lifecycle.setMultiBaseline?.(multi, chips);
     }
-    initForms(root);
+    initForms(event.target);
   });
   document.addEventListener("htmx:finally:request", event => {
     const form = event.detail.ctx.sourceElement?.closest?.("form");
