@@ -1,4 +1,4 @@
-/*! @rubenlangeweg/mero-ui 1.1.0 | MIT */
+/*! @rubenlangeweg/mero-ui 1.2.0 | MIT */
 /* Optional Studio collection interactions. HTMX owns requests and swaps. */
 (() => {
   const gridSelector = '[data-mero-grid]';
