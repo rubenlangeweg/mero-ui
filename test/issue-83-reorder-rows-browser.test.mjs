@@ -307,5 +307,21 @@ test("issue #83 review: dirty order is tracked per list and includes rows the se
     assert.equal(await saveDisabled(), false);
     await tab.keyboard.press("Alt+ArrowDown");
     assert.equal(await saveDisabled(), true);
+
+    // Each list keeps its own baseline: removing an earlier list does not hide a move in a later one.
+    await tab.evaluate(markup => {
+      document.body.insertAdjacentHTML("beforeend", markup);
+      window.MeroUI.init(document.querySelector("#keyed"));
+    }, `<form id="keyed" data-mero-dirty><table id="three-table"><tbody id="three" data-mero-reorder>${row("three", "b")}${row("three", "a")}</tbody></table><table><tbody id="four" data-mero-reorder>${row("four", "a")}${row("four", "b")}</tbody></table><button id="keyed-save">Save</button></form>`);
+    const keyedDisabled = () => tab.evaluate(() => document.querySelector("#keyed-save").disabled);
+    assert.equal(await keyedDisabled(), true);
+    await tab.focus("#four-b");
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await keyedDisabled(), false);
+    await tab.evaluate(() => {
+      document.querySelector("#three-table").remove();
+      window.MeroUI.init(document.querySelector("#keyed"));
+    });
+    assert.equal(await keyedDisabled(), false);
     assert.deepEqual(errors, []);
   });

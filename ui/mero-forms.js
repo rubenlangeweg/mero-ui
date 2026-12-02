@@ -410,7 +410,7 @@
   const submittingNative = new WeakSet();
   const multiSnapshot = multi => [...multi.querySelectorAll('[data-mero-multiselect-chips] input[type="hidden"]')].map(i => i.value).join("\0");
   const selectSnapshot = select => [...select.selectedOptions].map(option => option.value).join("\0");
-  const reorderIds = form => [...form.querySelectorAll("[data-mero-reorder]")].map(list => [...list.children].filter(row => row.hasAttribute("data-mero-reorder-id")).map(row => row.dataset.meroReorderId));
+  const reorderIds = form => new Map([...form.querySelectorAll("[data-mero-reorder]")].map(list => [list, [...list.children].filter(row => row.hasAttribute("data-mero-reorder-id")).map(row => row.dataset.meroReorderId)]));
   const isTrackableField = control => control.matches("input, select, textarea") && !control.matches("[type=submit], [type=button], [type=reset], [type=image]");
 
   function syncSavedDefaults(form, snapshot) {
@@ -491,11 +491,10 @@
       if (!baseline.multis.has(multi)) baseline.multis.set(multi, multiSnapshot(multi));
       if (multiSnapshot(multi) !== baseline.multis.get(multi)) return true;
     }
-    // mero:reorder moves rows without changing values, so compare each list's row IDs with the baseline.
-    // Rows the server adds join the baseline where they first appear; rows it removes are ignored.
-    const lists = reorderIds(form);
-    if (lists.map((ids, index) => {
-      const saved = (baseline.order[index] ??= []);
+    // mero:reorder moves rows without changing values, so compare each list's row IDs with its own baseline.
+    // Lists and rows the server adds join the baseline as they first appear; rows it removes are ignored.
+    if ([...reorderIds(form)].map(([list, ids]) => {
+      const saved = baseline.order.get(list) ?? baseline.order.set(list, []).get(list);
       ids.forEach((id, at) => { if (!saved.includes(id)) saved.splice(at && saved.indexOf(ids[at - 1]) + 1, 0, id); });
       return saved.filter(id => ids.includes(id)).join("\0") !== ids.join("\0");
     }).includes(true)) return true;
