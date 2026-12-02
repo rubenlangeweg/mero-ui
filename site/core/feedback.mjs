@@ -14,7 +14,7 @@ export const groups = [
         <p>Create the first environment to deploy a release to it.</p>
         <a class="mero-button mero-button-primary mero-button-sm" href="/components/form">New environment</a>
       </section>`,
-      "Use a heading at the level the page needs, so the empty result appears in the heading outline. Inside a table cell or a list, where a heading would break the outline, use strong instead. Put one action after the description, or several in a mero-row. The glyph is decorative and hidden from screen readers.", [
+      "Use a heading at the level the page needs, so the empty result appears in the heading outline. Inside a table cell or a list, where a heading would break the outline, use strong instead. Put one action after the description, or several in a mero-row. The glyph is decorative and hidden from screen readers. It draws a magnifier for an empty or unmatched result. Add mero-empty-glyph-lock when access is refused, or mero-empty-glyph-warning when something failed.", [
       ["No matches", `
       <div class="mero-empty-state">
         <strong>No operations match these filters</strong>
@@ -23,6 +23,20 @@ export const groups = [
           <a class="mero-button mero-button-outline mero-button-sm" href="/components/filter-chips">Clear filters</a>
         </div>
       </div>`, { description: "Explain why a filtered list is empty and how to widen it." }],
+      ["Access refused", `
+      <section class="mero-empty-state" aria-labelledby="empty-access-title">
+        <span class="mero-empty-glyph mero-empty-glyph-lock" aria-hidden="true"></span>
+        <h2 id="empty-access-title">Only administrators can open this page</h2>
+        <p>You are signed in as a viewer. Ask an administrator of this workspace for access.</p>
+        <a class="mero-button mero-button-outline mero-button-sm" href="/components/page-header">Back to overview</a>
+      </section>`, { description: "Explain a refused page (403) with a lock glyph." }],
+      ["Failure", `
+      <section class="mero-empty-state" aria-labelledby="empty-failure-title">
+        <span class="mero-empty-glyph mero-empty-glyph-warning" aria-hidden="true"></span>
+        <h2 id="empty-failure-title">The releases could not be loaded</h2>
+        <p>The server returned an error. Try again in a moment.</p>
+        <a class="mero-button mero-button-outline mero-button-sm" href="/components/empty-state">Try again</a>
+      </section>`, { description: "Explain a failed load (500) with a warning glyph." }],
     ]),
     item("meter", "Meter", "Show a measurement between known bounds.", `
       <div class="mero-field">
