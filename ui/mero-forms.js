@@ -457,8 +457,7 @@
     return { fields, multis, multiChips };
   }
 
-  // The server-rendered state of a form, which a swap or morph of the form may have changed. Detached copies
-  // reset to their defaults read them as the browser normalizes them (a range's midpoint, a select's first enabled option).
+  // Server-rendered defaults, normalized by resetting detached copies (a range's midpoint, a select's first option).
   function defaultsSnapshot(form) {
     const clearPwd = form.hasAttribute("data-mero-clear-passwords");
     const controls = [...form.elements].filter(control => !control.closest?.("[data-mero-multiselect]") && isTrackableField(control) &&
@@ -470,7 +469,8 @@
       return copy;
     });
     probe.append(...copies);
-    probe.reset();
+    // A control named "reset" shadows probe.reset.
+    HTMLFormElement.prototype.reset.call(probe);
     const fields = new Map(controls.map((control, index) => {
       const copy = copies[index];
       return [control, copy.matches("input[type=checkbox], input[type=radio]") ? copy.checked : copy.matches("select") ? selectSnapshot(copy) : copy.value];
@@ -675,17 +675,30 @@
     if (stateForms(event.target).length) setTimeout(() => updateForm(event.target));
   });
   // Swapped-in forms, and forms released after a request, which re-enables their submit buttons.
-  // A swap or morph that re-rendered a whole dirty-tracked form moves its baseline, and the multi-select
-  // Reset baseline, to the new server-rendered defaults. Forms the swap only sits next to keep theirs, and new
-  // forms start from their live values. The form's own request keeps its submitted snapshot (mero:form-saved).
+  // A swap that re-rendered a tracked form rebases it, and its multi-select Reset, on the new defaults.
+  // Its own request keeps the submitted snapshot (mero:form-saved).
   document.addEventListener("htmx:after:settle", event => {
     const source = event.detail.task?.sourceElement;
     const root = event.target;
     const rendered = (event.detail.newContent ?? []).filter(node => node instanceof Element && node.isConnected);
+    const innerOf = /^inner(HTML|Morph)$/.test(event.detail.task?.swapSpec?.style ?? "") ? root : null;
+    // Skipped or preserved subtrees keep their baseline.
+    const kept = node => {
+      const holder = node.closest("[hx-morph-skip], [hx-morph-skip-children], [hx-preserve]");
+      return Boolean(holder) && (holder === innerOf || innerOf?.contains(holder) || rendered.some(top => top.contains(holder)));
+    };
     const forms = [...(root.matches?.("form[data-mero-dirty]") ? [root] : []), ...(root.querySelectorAll?.("form[data-mero-dirty]") ?? [])];
     for (const form of forms) {
-      if (!formBaselines.has(form) || source === form || source?.form === form || !rendered.some(node => node.contains(form))) continue;
+      const previous = formBaselines.get(form);
+      if (!previous || source === form || source?.form === form || kept(form) ||
+        !(form === innerOf || rendered.some(node => node.contains(form)))) continue;
       const snapshot = defaultsSnapshot(form);
+      for (const [control] of snapshot.fields) if (kept(control) && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
+      for (const [multi] of snapshot.multis) {
+        if (!kept(multi)) continue;
+        snapshot.multiChips.delete(multi);
+        if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
+      }
       formBaselines.set(form, snapshot);
       for (const [multi, chips] of snapshot.multiChips) lifecycle.setMultiBaseline?.(multi, chips);
     }

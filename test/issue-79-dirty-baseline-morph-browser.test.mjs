@@ -104,15 +104,16 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
       "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
     };
-    const form = (chip, id = "f") => `
+    const form = (chip, id = "f", skip = "") => `
       <form id="${id}" data-mero-form data-mero-dirty hx-post="/save" hx-swap="none">
         <input id="${id}-token" type="hidden" name="token" value="a">
         <input id="${id}-volume" type="range" name="volume" aria-label="Volume">
+        <input id="${id}-reset" name="reset" value="" aria-label="Reset reason">
         <select id="${id}-plan" name="plan" aria-label="Plan">
           <optgroup label="Retired" disabled><option value="old">Old</option></optgroup>
           <option value="new">New</option>
         </select>
-        <div id="${id}-tags" class="mero-multiselect" data-mero-multiselect data-mero-combo data-mero-multiselect-name="tags">
+        <div id="${id}-tags" ${skip} class="mero-multiselect" data-mero-multiselect data-mero-combo data-mero-multiselect-name="tags">
           <ul id="${id}-chips" class="mero-tag-group mero-multiselect-chips" data-mero-multiselect-chips>
             <li class="mero-chip" data-value="${chip}">${chip.toUpperCase()}<input type="hidden" name="tags" value="${chip}"><button type="button" aria-label="Remove" data-mero-multiselect-remove>×</button></li>
           </ul>
@@ -126,7 +127,7 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       <script src="/htmx.js"></script>
       <script defer src="/mero.js"></script>
       <script defer src="/mero-forms.js"></script>
-    </head><body><section id="area">${form("a")}</section><div id="fresh"></div></body></html>`;
+    </head><body><section id="area">${form("a")}</section><div id="fresh"></div><section id="skip-area">${form("a", "k", "hx-morph-skip")}</section></body></html>`;
 
     await page.route("http://mero.test/**", async route => {
       const { pathname } = new URL(route.request().url());
@@ -137,6 +138,8 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       }
       if (pathname === "/notice") return route.fulfill({ contentType: "text/html", body: '<p class="notice">Someone else is editing.</p>' });
       if (pathname === "/form-b") return route.fulfill({ contentType: "text/html", body: form("b") });
+      if (pathname === "/form-c") return route.fulfill({ contentType: "text/html", body: form("c") });
+      if (pathname === "/form-k") return route.fulfill({ contentType: "text/html", body: form("b", "k", "hx-morph-skip") });
       if (pathname === "/fresh") return route.fulfill({ contentType: "text/html", body: form("a", "g") });
       return route.fulfill({ status: 404, body: "" });
     });
@@ -145,10 +148,10 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
     await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
     const saveDisabled = (id = "f") => page.locator(`#${id}-save`).evaluate(button => button.disabled);
     // Resolves after Mero's own after:settle listener has run.
-    const swap = (url, target, swapStyle) => page.evaluate(([url, target, swapStyle]) => new Promise(resolve => {
+    const swap = (url, target, swapStyle, select) => page.evaluate(([url, target, swapStyle, select]) => new Promise(resolve => {
       document.addEventListener("htmx:after:settle", () => resolve(), { once: true });
-      window.htmx.ajax("GET", url, { target, swap: swapStyle });
-    }), [url, target, swapStyle]);
+      window.htmx.ajax("GET", url, { target, swap: swapStyle, ...(select ? { select } : {}) });
+    }), [url, target, swapStyle, select]);
     assert.equal(await saveDisabled(), true, "an untouched form starts clean");
 
     // A widget changes the hidden field; an append next to the form does not re-render it.
@@ -173,9 +176,24 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       document.getElementById("f").dispatchEvent(new Event("change", { bubbles: true }));
     });
     assert.equal(await saveDisabled(), false);
-    await page.evaluate(() => document.getElementById("f").reset());
+    await page.evaluate(() => HTMLFormElement.prototype.reset.call(document.getElementById("f")));
     await page.waitForFunction(() => document.querySelector("#f-chips [data-value]")?.dataset.value === "b");
     await page.waitForFunction(() => document.getElementById("f-save").disabled);
+
+    // An inner morph of the form itself re-renders all of its content.
+    await swap("/form-c", "#f", "innerMorph", "#f > *");
+    assert.equal(await page.evaluate(() => document.querySelector("#f-chips [data-value]")?.dataset.value), "c");
+    assert.equal(await saveDisabled(), true, "an inner morph of the whole form rebases it");
+
+    // A morph that skips the multi-select keeps its unsaved chips dirty.
+    await page.evaluate(() => {
+      document.querySelector("#k-chips").replaceChildren();
+      document.getElementById("k").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await saveDisabled("k"), false);
+    await swap("/form-k", "#k", "outerMorph");
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#k-chips [data-value]").length), 0, "the skipped multi-select kept its local chips");
+    assert.equal(await saveDisabled("k"), false, "a morph-skipped edit stays unsaved");
 
     // A newly inserted form starts from its live values.
     await swap("/fresh", "#fresh", "innerHTML");
