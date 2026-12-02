@@ -63,6 +63,11 @@ test("issue #84: the App Layout skip link is the first Tab stop, appears on focu
 
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement?.id === "workspace-main");
+    const ring = await page.evaluate(() => {
+      const style = getComputedStyle(document.activeElement);
+      return { style: style.outlineStyle, inset: parseFloat(style.outlineOffset) < 0 };
+    });
+    assert.deepEqual(ring, { style: "solid", inset: true }, "the focused content region shows its keyboard ring inside the shell's clip");
     assert.ok((await skip.boundingBox()).width <= 1, "the skip link hides again after focus moves on");
 
     await page.keyboard.press("Tab");
