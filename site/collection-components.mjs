@@ -4,6 +4,7 @@ import { createLabStore, saveProduct } from './lab.mjs';
 const gridQueryParams = 'q,filter,sort,row,returnFocus';
 const gridPath = '/demo/collections/grid';
 const agendaPath = '/demo/collections/agenda';
+const orderPath = '/demo/collections/order';
 const statuses = ['Active', 'Draft', 'Archived'];
 const categories = ['Furniture', 'Lighting', 'Objects', 'Textiles'];
 const fallbackStore = createLabStore();
@@ -136,6 +137,43 @@ function listView() {
   return `<section class="mero-list-view" aria-label="Catalog resources">${[['Release checklist','Publish a collection','widget'],['Asset files','Browse packaging artwork','file-tree'],['Studio map','Find a location','map']].map(([name, label, slug]) => `<a href="/components/${slug}"><span><strong>${name}</strong><small>${label}</small></span><span aria-hidden="true">→</span></a>`).join('')}</section>`;
 }
 
+const languages = [['en','English'],['de','German'],['fr','French'],['nl','Dutch']];
+function reorderTable() {
+  return `<form class="mero-stack" method="post" action="${orderPath}" hx-post="${orderPath}" hx-target="#reorder-result" hx-swap="innerHTML">
+  <div class="mero-table-wrap">
+    <table class="mero-table">
+      <caption>Content languages</caption>
+      <thead><tr><th scope="col">Language</th><th scope="col">Code</th><th scope="col">Actions</th></tr></thead>
+      <tbody data-mero-reorder>
+${languages.map(([code, name]) => `        <tr data-mero-reorder-id="${code}">
+          <th scope="row">${name}<input type="hidden" name="order" value="${code}"></th>
+          <td><code>${code}</code></td>
+          <td>
+            <button class="mero-button mero-button-ghost mero-button-sm" id="language-${code}-actions" type="button" popovertarget="language-${code}-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${name}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">Actions</button>
+            <div class="mero-popover mero-menu" id="language-${code}-menu" popover role="menu" aria-label="${name} actions">
+              <button class="mero-menu-item" type="button" role="menuitem" data-mero-reorder-move="up" aria-keyshortcuts="Alt+ArrowUp">Move up</button>
+              <button class="mero-menu-item" type="button" role="menuitem" data-mero-reorder-move="down" aria-keyshortcuts="Alt+ArrowDown">Move down</button>
+            </div>
+          </td>
+        </tr>`).join('\n')}
+      </tbody>
+    </table>
+  </div>
+  <p class="mero-sr-only" role="status" data-mero-reorder-status></p>
+  <button class="mero-button mero-button-primary" type="submit">Save order</button>
+  <div class="mero-form-status" id="reorder-result" role="status"></div>
+</form>`;
+}
+function reorderList() {
+  return `<form class="mero-stack" method="post" action="${orderPath}" hx-post="${orderPath}" hx-trigger="mero:reorder" hx-sync="this:queue last" hx-target="#reorder-list-result" hx-swap="innerHTML">
+  <section class="mero-list-view" aria-label="Content languages" data-mero-reorder>${languages.map(([code, name]) => `
+    <a href="/components/reorder-rows" data-mero-reorder-id="${code}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"><span><strong>${name}</strong><small>${code}</small></span><input type="hidden" name="order" value="${code}"><span aria-hidden="true">→</span></a>`).join('')}
+  </section>
+  <p class="mero-sr-only" role="status" data-mero-reorder-status></p>
+  <div class="mero-form-status" id="reorder-list-result" role="status"></div>
+</form>`;
+}
+
 const locations = [
   ['showroom','Showroom','Building A · Ground floor','39%','27%'],
   ['atelier','Atelier','Building B · First floor','68%','50%'],
@@ -208,6 +246,9 @@ export const groups = [{name:'Studio collections',items:[
       'Tap a card’s Move to menu and choose a stage. On a keyboard, Tab to the same menu and type R for Ready. The card moves, both lane counts update and focus stays on the menu. The bubbling mero:kanban-move event carries the card element and the from and to lane names in event.detail. Reloading resets this board.'),
     relatedExample: { href: '/layouts/dashboard?view=companies&company=forma', label: 'Try a server-saved task move in Studio' },
   },
+  component('reorder-rows','Reorder Rows','Change the order of table or list rows from the keyboard and save it with a form.',reorderTable(),'Put data-mero-reorder on the tbody or List View and data-mero-reorder-id on each row. Choose Move up or Move down in a row’s Actions menu, or press Alt+Up Arrow or Alt+Down Arrow with focus anywhere in the row. Focus stays on the moved row and the data-mero-reorder-status region announces the new position, such as “French moved to position 2 of 4”. Mero marks Move up in the first row and Move down in the last as aria-disabled. Each row carries a hidden input with its ID, so submitting the form posts the rows in their new order. The bubbling mero:reorder event carries the new order in event.detail.order; set hx-trigger to mero:reorder and hx-sync to this:queue last on the form to save every move, so moves made while a save is in flight end with one request carrying the latest order. Pointer drag is not included.',[
+    {name:'List View',demo:reorderList(),description:'Reorder List View rows with Alt+Arrow keys and save each move.',notes:'With a row link focused, Alt+Up Arrow or Alt+Down Arrow moves it. The form’s hx-trigger is mero:reorder, so each move posts the hidden inputs in their new order. hx-sync="this:queue last" makes moves made during a save send the latest order once that save ends.'},
+  ]),
   component('list-view','List View','Browse structured destinations in a compact keyboard-accessible list.',listView()),
   component('map','Map','Choose a location on a self-contained campus map and read its address.',studioMap(),'The illustrated plan uses local CSS and labelled pins, so it can work offline.'),
   component('timeline','Timeline','Present milestones in order and identify the current step.',timeline()),
@@ -233,6 +274,15 @@ async function readForm(request) {
 
 export async function handleCollectionRequest(request, response, url, store = fallbackStore) {
   const {pathname,searchParams} = url;
+  if (pathname === orderPath) {
+    const params = request.method === 'POST' ? await readForm(request) : null;
+    if (!params) return respond(response,'Post the order as a small URL-encoded form.',400);
+    const names = new Map(languages);
+    const codes = params.getAll('order');
+    // Only a complete order with each language once is saved.
+    if (codes.length !== names.size || new Set(codes).size !== codes.length || !codes.every(code => names.has(code))) return respond(response,'<p class="mero-alert mero-alert-danger">Send every language once to save the order.</p>',422);
+    return respond(response,`<p class="mero-alert mero-alert-success">The server received this order: ${escape(codes.map(code => names.get(code)).join(', '))}.</p>`);
+  }
   if (!(pathname === agendaPath || pathname === gridPath || pathname.startsWith(`${gridPath}/`))) return false;
   if (request.method !== 'GET' && request.method !== 'POST') return respond(response,'Method not allowed.',405);
   const isPost = request.method === 'POST';

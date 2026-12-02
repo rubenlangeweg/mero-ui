@@ -77,6 +77,35 @@ export const groups = [
           notes: "data-mero-show-when names a field and the values that show the branch. A hidden branch is disabled, so its required fields neither block nor join the submission. Use a fieldset so its controls keep their own disabled state. data-mero-dirty keeps the submit buttons disabled until a field differs from the value the server rendered, and again after it is changed back. Render both states on the server so the form is right before scripts run.",
         }],
       ]),
+    item("file-drop-zone", "File Drop Zone", "Drop files on a large target or click it to use the native file picker.", `
+      <div class="mero-field">
+        <label class="mero-label" for="demo-drop-zone">Import contacts</label>
+        <div class="mero-drop-zone" data-mero-drop>
+          <input class="mero-file" id="demo-drop-zone" name="import" type="file" accept=".csv,.xlsx" aria-describedby="demo-drop-zone-hint">
+          <p aria-hidden="true"><strong>Drop a CSV or XLSX file</strong></p>
+          <p id="demo-drop-zone-hint">or click to choose one, up to 5 MB</p>
+          <span data-mero-file-name aria-live="polite"></span>
+        </div>
+      </div>`,
+      "Put the field in a plain <form method=\"post\" enctype=\"multipart/form-data\">. Without scripts the native file input shows inside the zone with its own file name, and the form submits as usual. With mero.js the input covers the whole zone, and a drop anywhere on a data-mero-drop zone fills its file input, whatever its name, and fires change. The zone gets data-dragging while files are over it, and data-mero-file-name lists the chosen files. Add multiple to accept several files. Your server still checks the type and size."),
+    item("file-field", "File Field", "Choose a file with a native file input styled like Mero buttons.",
+      `
+      <div class="mero-field">
+        <label class="mero-label" for="demo-file-field">Favicon</label>
+        <input class="mero-file" id="demo-file-field" name="favicon" type="file" accept="image/png,image/svg+xml" aria-describedby="demo-file-field-hint">
+        <p class="mero-description" id="demo-file-field-hint">PNG or SVG, at least 512 px square.</p>
+      </div>`,
+      "Use it in a plain <form method=\"post\" enctype=\"multipart/form-data\">. The browser shows the chosen file name next to the button. For your own echo, such as a list of several files, put an element with data-mero-file-name in the same mero-field.", [
+        ["Error", `
+          <div class="mero-field">
+            <label class="mero-label" for="demo-file-error">Watermark</label>
+            <input class="mero-file" id="demo-file-error" name="watermark" type="file" accept="image/png" aria-invalid="true" aria-describedby="demo-file-error-message">
+            <p class="mero-field-error" id="demo-file-error-message">The watermark must be a PNG under 1 MB.</p>
+          </div>`, {
+          description: "Ask for a different file after the server rejected the last one.",
+          notes: "Render aria-invalid and the error from your server. The browser cannot keep the rejected file, so the person chooses it again.",
+        }],
+      ]),
     item("form", "Form", "Submit native fields to the server and render an HTML response in place.", `
       <form class="mero-stack" action="/demo/catalog/form" method="get"
         hx-get="/demo/catalog/form" hx-target="#catalog-form-result" hx-swap="innerHTML">

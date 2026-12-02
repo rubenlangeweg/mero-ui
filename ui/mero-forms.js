@@ -34,6 +34,11 @@
   const formSelector = "form[data-mero-form]";
   const confirmSelector = "form[data-mero-form][data-mero-confirm]";
   const requesting = new WeakMap();
+  const dialogLocks = new WeakMap();
+  // A deferred save-close belongs to the opening that queued it: closing the dialog drops it,
+  // re-setting open on an open dialog does not.
+  const dropStaleClose = records => records.forEach((record) => { if (record.oldValue === null || !record.target.open) delete dialogLocks.get(record.target)?.close; });
+  const reopened = new MutationObserver(dropStaleClose);
   const lockedControls = new WeakSet();
   const isLocked = el => {
     for (let node = el; node; node = node.parentElement) if (lockedControls.has(node)) return true;
@@ -157,7 +162,7 @@
     if (form?.matches(confirmSelector) && (!checkConfirmation(form) || requesting.has(form))) event.preventDefault();
   });
 
-  const lockedWidgets = "[data-mero-combo], [data-mero-multiselect], [data-mero-listbox], [data-mero-ws-number], [data-mero-ws-emoji], [data-mero-ws-editor] [data-format], [contenteditable]:not([contenteditable='false'])";
+  const lockedWidgets = "[data-mero-combo], [data-mero-multiselect], [data-mero-listbox], [data-mero-ws-number], [data-mero-ws-emoji], [data-mero-ws-editor] [data-format], [contenteditable]:not([contenteditable='false']), [data-mero-lock]";
 
   document.addEventListener("htmx:before:request", (event) => {
     const form = requestForm(event);
@@ -171,21 +176,45 @@
     if (form.matches("[data-mero-dirty]")) submittedSnapshots.set(form, snapshotForm(form));
     const buttons = [...form.elements].filter(control => !control.disabled && (control.type === "submit" || control.type === "image"));
     const keepEditable = (form.getAttribute("data-mero-form") || "").split(/\s+/).includes("keep-editable");
+    // A closed dialog under a lock may open as a modal mid-request and drop the inherited inert, so its contents keep their own locks.
+    const covers = (outer, node) => {
+      const closed = node.closest?.("dialog:not([open])");
+      return outer.contains(node) && (outer === closed || !outer.contains(closed));
+    };
     const widgetNodes = keepEditable ? [] : [...form.querySelectorAll(lockedWidgets)].filter(node => {
       const outer = node.parentElement?.closest?.(lockedWidgets);
-      return !node.closest?.("[inert]") && (!outer || outer === form || !form.contains(outer));
+      return !node.closest?.("[inert]") && (!outer || outer === form || !form.contains(outer) || !covers(outer, node));
     });
+    // A modal dialog does not inherit inert from its ancestors, so one open inside a locked wrapper gets its own lock.
+    if (!keepEditable) {
+      widgetNodes.push(...[...form.querySelectorAll("[data-mero-lock] dialog:modal, dialog[data-mero-lock]:modal")].filter(dialog =>
+        form.contains(dialog.closest("[data-mero-lock]")) && !dialog.hasAttribute("inert") && !widgetNodes.includes(dialog)));
+    }
     const inertNodes = keepEditable ? [] : [
-      ...[...form.elements].filter(control => !control.closest?.("[inert]") && !widgetNodes.some(node => node.contains(control)) &&
+      ...[...form.elements].filter(control => !control.closest?.("[inert]") && !widgetNodes.some(node => covers(node, control)) &&
         control.matches("input, select, textarea, [type=reset]") && !control.matches("[type=submit], [type=button], [type=image], [type=hidden]")),
       ...widgetNodes,
     ];
     const activeEl = document.activeElement;
     const displacedFocus = activeEl && inertNodes.some(node => node === activeEl || node.contains(activeEl)) ? activeEl : null;
     const submitter = ctx.request.submitter?.form === form ? ctx.request.submitter : null;
-    requesting.set(form, { buttons, inertNodes, displacedFocus, ctx, owners: [submitter, form] });
     form.setAttribute("aria-busy", "true");
     buttons.forEach((button) => { button.disabled = true; });
+    // Closing mid-save would hide the answer: lock the dialog's closers until its last request settles.
+    const dialog = form.closest("dialog");
+    if (dialog) {
+      let lock = dialogLocks.get(dialog);
+      if (!lock) {
+        // Controls without a disabled state, such as links, go inert.
+        const closers = [...dialog.querySelectorAll("[data-mero-close]")].filter(closer => closer.closest("dialog") === dialog && !closer.closest("[inert]") &&
+          !("disabled" in closer && closer.disabled));
+        closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = true; else closer.inert = true; });
+        dialogLocks.set(dialog, lock = { count: 0, closers });
+        reopened.observe(dialog, { attributeFilter: ["open"], attributeOldValue: true });
+      }
+      lock.count++;
+    }
+    requesting.set(form, { buttons, inertNodes, displacedFocus, ctx, owners: [submitter, form], dialog });
     inertNodes.forEach((node) => { node.inert = true; lockedControls.add(node); });
     clearFormError(form);
     const panel = unknownPanel([submitter, form]);
@@ -193,6 +222,28 @@
     (submitter ?? form).dataset.meroActionState = "pending";
     form.dispatchEvent(new CustomEvent("mero:action", { bubbles: true, detail: { state: "pending", source: form, id: form.id || null } }));
   });
+
+  // Escape must not dismiss a saving dialog; cancelling keydown also stops it where cancel is not cancelable.
+  const savingDialog = dialog => dialogLocks.has(dialog);
+  // mero.js asks before a backdrop click closes a dialog.
+  lifecycle.dialogSaving = savingDialog;
+  const saveLocked = control => control.matches("[data-mero-close]") && savingDialog(control.closest("dialog"));
+  // Nor may close controls swapped in while locked.
+  document.addEventListener("click", event => {
+    const closer = event.target.closest?.("[data-mero-close]");
+    if (closer && savingDialog(closer.closest("dialog"))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  document.addEventListener("cancel", event => {
+    if (savingDialog(event.target)) event.preventDefault();
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const dialog = event.target.closest?.("dialog[open]") ?? [...document.querySelectorAll("dialog:modal")].pop();
+    if (savingDialog(dialog)) event.preventDefault();
+  }, true);
 
   // Decide before htmx applies HX-Trigger: a response that is not a confirmed
   // success must never close the dialog or announce "saved".
@@ -252,7 +303,20 @@
     const owners = active?.owners ?? [form];
     const holder = owners.find(Boolean);
     form.removeAttribute("aria-busy");
-    active?.buttons.forEach((button) => { button.disabled = false; });
+    const lock = active?.dialog && dialogLocks.get(active.dialog);
+    if (lock && --lock.count === 0) {
+      dropStaleClose(reopened.takeRecords());
+      dialogLocks.delete(active.dialog);
+      lock.closers.forEach((closer) => { if ("disabled" in closer) closer.disabled = false; else closer.inert = false; });
+      // Other forms' restored buttons follow their own rules; a deferred save-close runs now.
+      for (const other of new Set([...active.dialog.querySelectorAll("[data-mero-close]")].map(closer => closer.form))) if (other && other !== form) initForms(other);
+      if (lock.close) window.MeroUI.close(active.dialog, lock.close);
+    }
+    // A submit button that also closes the dialog stays disabled until the dialog's last request settles.
+    active?.buttons.forEach((button) => {
+      if (lock?.count && button.matches("[data-mero-close]")) lock.closers.push(button);
+      else button.disabled = false;
+    });
     active?.inertNodes.forEach((node) => { node.inert = false; lockedControls.delete(node); });
     requesting.delete(form);
     const focusAfter = document.activeElement;
@@ -283,8 +347,8 @@
     let message = headerMessage;
     if (state === "succeeded") {
       if (message) window.MeroUI?.toast(message, { tone: "success", trigger: live ?? undefined });
-    } else if (state === "rejected" && (status === 422 || (status === 409 && form.hasAttribute("data-mero-conflict-swap"))) && !explicit) {
-      // The replacement form shows its own field or conflict details.
+    } else if (live && state === "rejected" && (status === 422 || (status === 409 && form.hasAttribute("data-mero-conflict-swap"))) && !explicit) {
+      // The connected replacement form shows its own field or conflict details.
     } else {
       if (state === "unknown") {
         message ||= unknownText(owners);
@@ -300,7 +364,9 @@
             ? msg("formUnreachable")
             : msg("formFailed");
       }
+      // A swap removed the form: a refused or unknown write must still be announced.
       if (live) showError(live, message);
+      else window.MeroUI?.toast(message, { tone: state === "unknown" ? "danger" : "warning" });
     }
     (live ?? document).dispatchEvent(new CustomEvent("mero:action", { bubbles: true, detail: { state, status, message, source: form, id: form.id || null } }));
   });
@@ -319,7 +385,10 @@
     let dialog = form.closest("dialog");
     while (dialog) {
       const parent = form.hasAttribute("data-mero-close-all") ? dialog.parentElement.closest("dialog") : null;
-      window.MeroUI.close(dialog, { focus: parent ? null : focus });
+      const lock = dialogLocks.get(dialog);
+      // Defer while another request in the dialog is pending.
+      if (lock?.count > (requesting.get(form)?.dialog === dialog)) lock.close = { focus: parent ? null : focus };
+      else window.MeroUI.close(dialog, { focus: parent ? null : focus });
       dialog = parent;
     }
     if (form.isConnected && form.matches("[data-mero-dirty]")) {
@@ -410,6 +479,7 @@
   const submittingNative = new WeakSet();
   const multiSnapshot = multi => [...multi.querySelectorAll('[data-mero-multiselect-chips] input[type="hidden"]')].map(i => i.value).join("\0");
   const selectSnapshot = select => [...select.selectedOptions].map(option => option.value).join("\0");
+  const reorderIds = form => new Map([...form.querySelectorAll("[data-mero-reorder]")].map(list => [list, [...list.children].filter(row => row.hasAttribute("data-mero-reorder-id")).map(row => row.dataset.meroReorderId)]));
   const isTrackableField = control => control.matches("input, select, textarea") && !control.matches("[type=submit], [type=button], [type=reset], [type=image]");
 
   function syncSavedDefaults(form, snapshot) {
@@ -452,7 +522,7 @@
       const chips = lifecycle.captureMultiChips?.(multi);
       if (chips) multiChips.set(multi, chips);
     }
-    return { fields, multis, multiChips };
+    return { fields, multis, multiChips, order: new WeakMap(reorderIds(form)) };
   }
 
   const fieldValue = control => control.matches("input[type=checkbox], input[type=radio]") ? control.checked : control.matches("select") ? selectSnapshot(control) : control.value;
@@ -500,10 +570,18 @@
       baseline = snapshotForm(form);
       formBaselines.set(form, baseline);
     }
+    // mero:reorder moves rows without changing values, so compare each list's row IDs with its own baseline.
+    // Lists and rows the server adds join the baseline as they first appear (before any early return); removed rows are ignored.
+    const moved = [...reorderIds(form)].map(([list, ids]) => {
+      const saved = baseline.order.get(list) ?? baseline.order.set(list, []).get(list);
+      ids.forEach((id, at) => { if (!saved.includes(id)) saved.splice(at && saved.indexOf(ids[at - 1]) + 1, 0, id); });
+      return saved.filter(id => ids.includes(id)).join("\0") !== ids.join("\0");
+    }).includes(true);
     for (const multi of form.querySelectorAll("[data-mero-multiselect]")) {
       if (!baseline.multis.has(multi)) baseline.multis.set(multi, multiSnapshot(multi));
       if (multiSnapshot(multi) !== baseline.multis.get(multi)) return true;
     }
+    if (moved) return true;
     const clearPwd = form.hasAttribute("data-mero-clear-passwords");
     return [...form.elements].some(control => {
       if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) return false;
@@ -546,12 +624,17 @@
       if (branch.tagName === "FIELDSET") {
         if (branch.disabled !== !show) {
           branch.disabled = !show;
+          // A saving dialog keeps its close controls locked; its release restores them.
+          if (show) for (const closer of branch.querySelectorAll("[data-mero-close]")) {
+            // Close links were made inert when the lock started; a fieldset never disables them.
+            if ("disabled" in closer && saveLocked(closer) && !closer.disabled) { closer.disabled = true; dialogLocks.get(closer.closest("dialog")).closers.push(closer); }
+          }
           for (const control of branch.elements) if (names.has(control.name)) cache.delete(control.name);
         }
       } else {
         for (const control of branch.querySelectorAll("input, select, textarea, button")) {
           if (!show && !control.disabled) { control.disabled = true; disabledByBranch.add(control); if (names.has(control.name)) cache.delete(control.name); }
-          else if (show && disabledByBranch.delete(control)) { control.disabled = false; if (names.has(control.name)) cache.delete(control.name); }
+          else if (show && !saveLocked(control) && disabledByBranch.delete(control)) { control.disabled = false; if (names.has(control.name)) cache.delete(control.name); }
         }
       }
     }
@@ -563,7 +646,8 @@
       const dirty = changed(form);
       if (!requesting.has(form)) {
         for (const button of form.querySelectorAll("button:not([type]), [type=submit], [type=image]")) {
-          if (!button.closest("[data-mero-show-when][hidden]")) button.disabled = !dirty;
+          // The dialog lock keeps close controls disabled until its last request settles.
+          if (!button.closest("[data-mero-show-when][hidden]") && !saveLocked(button)) button.disabled = !dirty;
         }
       }
       const previous = dirtyStates.get(form);
@@ -648,7 +732,7 @@
     confirms.forEach(checkConfirmation);
   }
   lifecycle.init.add(initForms);
-  for (const type of ["input", "change"]) document.addEventListener(type, event => {
+  for (const type of ["input", "change", "mero:reorder"]) document.addEventListener(type, event => {
     const form = event.target.form ?? event.target.closest?.("form");
     if (!form || !(form.matches("[data-mero-dirty]") || form.querySelector("[data-mero-show-when]"))) return;
     const multi = event.target.closest?.("[data-mero-multiselect]");

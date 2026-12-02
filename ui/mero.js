@@ -244,7 +244,7 @@
     return [...list.querySelectorAll(tabSelector)].filter(tab => tab.closest('[role="tablist"]') === list);
   }
 
-  function selectTab(tab) {
+  function setTab(tab) {
     const list = tab.closest('[role="tablist"]');
     if (!list || disabled(tab)) return false;
     const changed = tab.getAttribute("aria-selected") !== "true";
@@ -258,11 +258,19 @@
     return changed;
   }
 
-  // A person chose the tab. initTabs calls selectTab directly, so nothing fires at init.
-  function chooseTab(tab, focus) {
-    if (selectTab(tab)) tab.dispatchEvent(new CustomEvent("mero:tab", { bubbles: true, detail: { tab, panel: element(tab.getAttribute("aria-controls")) } }));
+  // A person chose the tab. initTabs calls setTab directly, so nothing fires at init.
+  function chooseTab(tab, focus, silent = false) {
+    const changed = setTab(tab);
+    if (changed && !silent) tab.dispatchEvent(new CustomEvent("mero:tab", { bubbles: true, detail: { tab, panel: element(tab.getAttribute("aria-controls")) } }));
     // Focus last, and only if a listener left this tab selected: a focus handler can select another tab.
     if (focus && tab.getAttribute("aria-selected") === "true") tab.focus();
+    return changed;
+  }
+
+  // A host script chooses a tab the way a person would, without a synthetic click.
+  function selectTab(tab, { focus = false, silent = false } = {}) {
+    if (!(tab instanceof Element) || tab.getRootNode() !== document || !tab.matches(tabSelector) || !tab.closest("[data-mero-tabs]") || disabled(tab)) return false;
+    return chooseTab(tab, focus, silent);
   }
 
   function initTabs(root) {
@@ -273,7 +281,7 @@
       const active = tabs.find(tab => tab.getAttribute("aria-selected") === "true" && !disabled(tab));
       const first = active ?? tabs.find(tab => !disabled(tab));
       component.toggleAttribute("data-mero-tabs-ready", Boolean(first));
-      if (first) selectTab(first);
+      if (first) setTab(first);
     }
   }
 
@@ -357,6 +365,8 @@
     const options = optionsFor(list);
     const current = element(input.getAttribute("aria-activedescendant"));
     if (!options.includes(current)) clearComboActive(input, list);
+    // Results the person dismissed stay closed and silent until they type, even if a swap replaced the list.
+    if (input.hasAttribute("data-mero-combo-dismissed")) return setComboOpen(input, false);
     const count = options.length;
     const empty = list.querySelector('[aria-disabled="true"]:not([hidden])');
     setComboOpen(input, Boolean(count || empty));
@@ -500,7 +510,7 @@
     if (!list) return;
     if (input.closest("[data-mero-multiselect]")) syncMultiselect(input.closest("[data-mero-multiselect]"));
     filterCombo(input);
-    if (input.closest("[data-mero-command]") && !input.hasAttribute("aria-activedescendant")) activateCombo(input, list, optionsFor(list)[0]);
+    if (!list.hidden && input.closest("[data-mero-command]") && !input.hasAttribute("aria-activedescendant")) activateCombo(input, list, optionsFor(list)[0]);
   }
 
   function reconcileCombos(root, request) {
@@ -740,6 +750,13 @@
     for (const multi of matching(root, "[data-mero-multiselect]", true)) initMultiselect(multi);
     localizeTimes(root);
     syncShortcuts(root);
+    // The native input stays visible until this runs, so a page without scripts still shows the chosen file.
+    // Echo the input's current files, so hiding the native name loses nothing and a fresh input clears a stale name.
+    for (const zone of matching(root, "[data-mero-drop]")) {
+      const input = zone.querySelector('input[type="file"]');
+      if (input) echoFiles(input);
+      zone.setAttribute("data-mero-drop-ready", "");
+    }
     for (const dialog of matching(root, "dialog[data-mero-autoopen]")) {
       if (autoOpened.has(dialog)) continue;
       autoOpened.add(dialog);
@@ -825,13 +842,20 @@
       open(trigger.dataset.meroOpen, { trigger });
     }
     if (closer) {
-      event.preventDefault();
+      // A closer that submits a non-dialog form keeps its default action; the
+      // submission runs after this handler, so closing first does not cancel it.
+      const submits = (closer instanceof HTMLButtonElement || closer instanceof HTMLInputElement)
+        && (closer.type === "submit" || closer.type === "image") && closer.form
+        // Attributes, not form.method: a field named "method" shadows that property.
+        && (closer.getAttribute("formmethod") ?? closer.form.getAttribute("method") ?? "").toLowerCase() !== "dialog";
+      if (!submits) event.preventDefault();
       close(closer.closest("dialog"), { value: closer.dataset.meroClose });
     }
     if (target instanceof HTMLDialogElement && target.open && handlesDialog(target) && !target.matches("[data-mero-static], [role='alertdialog']")) {
       const beganOutside = pointerStarts.get(target);
       pointerStarts.delete(target);
-      if (beganOutside && outsideDialog(event, target)) close(target);
+      // mero-forms.js keeps a dialog open while one of its data-mero-form requests is pending.
+      if (beganOutside && outsideDialog(event, target) && !lifecycle.dialogSaving?.(target)) close(target);
     }
     if (tab?.closest("[data-mero-tabs]")) chooseTab(tab);
     const combo = option?.closest("[data-mero-combo]");
@@ -1025,9 +1049,9 @@
         (!list.hidden && target.closest("[data-mero-command]") && (event.key === "Home" || event.key === "End"))) {
         event.preventDefault();
         if (target.hasAttribute("data-mero-combo-pending")) return;
+        target.removeAttribute("data-mero-combo-dismissed");
         if (target.closest("[data-mero-combo-remote]") && (target.hasAttribute("data-mero-combo-error") ||
           target.value !== displayedQueries.get(target))) {
-          target.removeAttribute("data-mero-combo-dismissed");
           target.dispatchEvent(new CustomEvent("mero:query", { bubbles: true }));
           return;
         }
@@ -1049,14 +1073,62 @@
     }
   });
 
+  // File Input and Drop Zone. Works on any file input, whatever its name: the echo lists its files
+  // and a drop anywhere on a data-mero-drop zone fills the input inside it, then fires change.
+  function echoFiles(input) {
+    // The zone first: a .mero-field may wrap the input inside it.
+    const echo = (input.closest("[data-mero-drop]") ?? input.closest(".mero-field"))?.querySelector("[data-mero-file-name]");
+    if (echo) echo.textContent = Array.from(input.files || [], file => file.name).join(", ");
+  }
+  function dropTarget(event) {
+    const zone = event.target.closest?.("[data-mero-drop]");
+    const input = zone?.querySelector('input[type="file"]');
+    // :disabled also covers an input inside a disabled fieldset.
+    return input && !input.matches(":disabled") ? { zone, input } : null;
+  }
+  const carriesFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
+  document.addEventListener("change", event => {
+    if (event.target.matches?.('input[type="file"]')) echoFiles(event.target);
+  });
+  document.addEventListener("reset", event => {
+    // Reset follows form ownership, so this includes inputs outside the form with form="id".
+    const inputs = Array.from(event.target.elements || []).filter(input => input.type === "file");
+    setTimeout(() => inputs.forEach(echoFiles));
+  });
+  for (const type of ["dragenter", "dragover"]) {
+    document.addEventListener(type, event => {
+      const target = dropTarget(event);
+      if (!target || !carriesFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      target.zone.setAttribute("data-dragging", "");
+    });
+  }
+  document.addEventListener("dragleave", event => {
+    const zone = event.target.closest?.("[data-mero-drop]");
+    if (zone && !zone.contains(event.relatedTarget)) zone.removeAttribute("data-dragging");
+  });
+  document.addEventListener("drop", event => {
+    event.target.closest?.("[data-mero-drop]")?.removeAttribute("data-dragging");
+    const target = dropTarget(event);
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (!target || !files.length) return;
+    event.preventDefault();
+    const transfer = new DataTransfer();
+    for (const file of target.input.multiple ? files : files.slice(0, 1)) transfer.items.add(file);
+    target.input.files = transfer.files;
+    target.input.dispatchEvent(new Event("input", { bubbles: true }));
+    target.input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
   document.addEventListener("input", event => {
     const input = event.target;
     if (!input.matches?.('[data-mero-combo] [role="combobox"]')) return;
+    input.removeAttribute("data-mero-combo-dismissed");
     if (input.closest("[data-mero-combo-remote]")) {
       const query = currentQueries.get(input);
       if (query?.value === input.value && input.hasAttribute("data-mero-combo-pending")) return;
       currentQueries.delete(input);
-      input.removeAttribute("data-mero-combo-dismissed");
       input.removeAttribute("data-mero-combo-error");
       // htmx's changed modifier suppresses the request if the user returns
       // to the same query before the debounce expires. Its results are still here.
@@ -1455,5 +1527,5 @@
     });
   }
 
-  window.MeroUI = Object.freeze({ open, close, toast, init, cleanup, configure });
+  window.MeroUI = Object.freeze({ open, close, toast, init, cleanup, configure, selectTab });
 })();
