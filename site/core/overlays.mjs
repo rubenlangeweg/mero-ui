@@ -132,7 +132,7 @@ export const groups = [
         </div>
       </dialog>`, {
         description: "Give side-by-side content more room in a centered dialog.",
-        notes: "Add mero-dialog-wide to a mero-dialog for 44rem. For another width, set --mero-dialog-size, for example --mero-dialog-size: 36rem. Narrow screens keep Mero's 1.5rem gutter either way, so don't restate it in your own inline-size.",
+        notes: "Add mero-dialog-wide to a mero-dialog for 44rem. For another width, set --mero-dialog-size on the dialog itself, for example --mero-dialog-size: 36rem. Narrow screens keep Mero's 1.5rem gutter either way, so don't restate it in your own inline-size.",
       }],
     ]),
     item("command-menu", "Command Menu", "Press Cmd or Ctrl K to search pages and actions returned by your server.", `

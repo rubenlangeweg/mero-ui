@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Dialog sizes:** `.mero-dialog` now reads its width from `--mero-dialog-size` (default `28rem`) and keeps its `1.5rem` viewport gutter, and the new `.mero-dialog-wide` variant sets it to `44rem` to match `.mero-sheet`, so hosts no longer restate the whole `inline-size` expression for a wider dialog.
+- **Dialog sizes:** `.mero-dialog` now reads its width from `--mero-dialog-size`, set on the dialog itself (default `28rem`, so a plain dialog nested in a wide one keeps it), and keeps its `1.5rem` viewport gutter, and the new `.mero-dialog-wide` variant sets it to `44rem` to match `.mero-sheet`, so hosts no longer restate the whole `inline-size` expression for a wider dialog.
 
 ## 1.1.0 · 29 November 2026
 
