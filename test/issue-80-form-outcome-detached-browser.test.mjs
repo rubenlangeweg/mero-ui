@@ -58,12 +58,12 @@ test("issue #80: a rejected or unknown data-mero-form outcome is toasted when th
     await page.goto("http://mero.test/");
     await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
 
-    async function submitAndDetach(answer) {
+    async function submitAndDetach(answer, markup = form) {
       await page.evaluate(html => {
         document.querySelector(".mero-toast-region")?.replaceChildren();
         document.getElementById("main").innerHTML = html;
         window.htmx.process(document.getElementById("main"));
-      }, form);
+      }, markup);
       const waitArrived = new Promise(resolve => { arrived = resolve; });
       await page.locator("#save").click();
       await waitArrived;
@@ -82,6 +82,17 @@ test("issue #80: a rejected or unknown data-mero-form outcome is toasted when th
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".mero-toast")].map(item => ({
       tone: item.dataset.tone, text: item.querySelector("[role]").textContent,
     }))), [{ tone: "danger", text: "Try again later." }]);
+
+    // A 422 or conflict-swap 409 normally swaps in a replacement form; with none connected, it is toasted too.
+    await submitAndDetach({ status: 422, headers: { "Mero-Form-Error": "Check the name." }, contentType: "text/html", body: form });
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".mero-toast")].map(item => ({
+      tone: item.dataset.tone, text: item.querySelector("[role]").textContent,
+    }))), [{ tone: "warning", text: "Check the name." }]);
+    await submitAndDetach({ status: 409, headers: { "Mero-Form-Error": "Changed elsewhere." }, contentType: "text/html", body: form },
+      form.replace("data-mero-form", "data-mero-form data-mero-conflict-swap"));
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".mero-toast")].map(item => ({
+      tone: item.dataset.tone, text: item.querySelector("[role]").textContent,
+    }))), [{ tone: "warning", text: "Changed elsewhere." }]);
 
     // A form that is still on the page shows the message inline instead of a toast.
     await page.evaluate(html => {

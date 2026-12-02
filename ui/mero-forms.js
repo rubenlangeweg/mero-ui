@@ -283,8 +283,8 @@
     let message = headerMessage;
     if (state === "succeeded") {
       if (message) window.MeroUI?.toast(message, { tone: "success", trigger: live ?? undefined });
-    } else if (state === "rejected" && (status === 422 || (status === 409 && form.hasAttribute("data-mero-conflict-swap"))) && !explicit) {
-      // The replacement form shows its own field or conflict details.
+    } else if (live && state === "rejected" && (status === 422 || (status === 409 && form.hasAttribute("data-mero-conflict-swap"))) && !explicit) {
+      // The connected replacement form shows its own field or conflict details.
     } else {
       if (state === "unknown") {
         message ||= unknownText(owners);
