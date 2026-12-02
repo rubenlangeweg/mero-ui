@@ -1059,7 +1059,8 @@
   // File Input and Drop Zone. Works on any file input, whatever its name: the echo lists its files
   // and a drop anywhere on a data-mero-drop zone fills the input inside it, then fires change.
   function echoFiles(input) {
-    const echo = input.closest("[data-mero-drop], .mero-field")?.querySelector("[data-mero-file-name]");
+    // The zone first: a .mero-field may wrap the input inside it.
+    const echo = (input.closest("[data-mero-drop]") ?? input.closest(".mero-field"))?.querySelector("[data-mero-file-name]");
     if (echo) echo.textContent = Array.from(input.files || [], file => file.name).join(", ");
   }
   function dropTarget(event) {

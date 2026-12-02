@@ -242,7 +242,7 @@ test("issue #86: a ready zone overlays a wrapped input and echoes a file chosen 
     const css = await readFile(new URL("ui/mero.css", root), "utf8");
     await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style></head><body>
       <div class="mero-drop-zone" id="zone" data-mero-drop>
-        <div class="wrap"><input class="mero-file" id="sheet" name="import" type="file" aria-label="Import"></div>
+        <div class="mero-field"><input class="mero-file" id="sheet" name="import" type="file" aria-label="Import"></div>
         <p><strong>Drop a CSV file</strong></p>
         <span id="echo" data-mero-file-name></span>
       </div></body></html>`);
@@ -271,9 +271,10 @@ test("issue #86: a workspace upload tracks a file input attached with the form a
     const html = `<!doctype html><html lang="en"><head>
       <script src="/htmx.js"></script><script defer src="/mero.js"></script><script defer src="/mero-workspace.js"></script>
     </head><body>
-      <input name="photo" type="file" form="upload" aria-label="Photo">
+      <input name="photo" type="file" form="upload" multiple aria-label="Photo">
       <input name="other" type="file" form="elsewhere" aria-label="Other">
       <form id="upload" method="post" enctype="multipart/form-data" hx-post="/upload" hx-encoding="multipart/form-data" hx-target="find output" hx-sync="this:replace" data-mero-ws-upload>
+        <input type="file" aria-label="Unsubmitted">
         <button type="submit">Upload</button>
         <output></output>
       </form>
@@ -305,5 +306,14 @@ test("issue #86: a workspace upload tracks a file input attached with the form a
     await page.getByLabel("Photo").setInputFiles(png("A.png"));
     assert.equal(await upload(() => page.getByLabel("Photo").setInputFiles(png("B.png"))), "", "a changed form-owned photo makes the answer stale");
     assert.equal(await upload(() => page.getByLabel("Other").setInputFiles(png("C.png"))), "A.png passed", "an input owned by another form does not");
+    assert.equal(await upload(() => page.getByLabel("Unsubmitted").setInputFiles(png("D.png"))), "A.png passed", "an unnamed input is not submitted, so it does not");
+    await page.getByLabel("Photo").setInputFiles([png("A.png"), png("B.png")]);
+    const dropLater = () => page.getByLabel("Photo").evaluate(input => {
+      const transfer = new DataTransfer();
+      transfer.items.add(input.files[0]);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await upload(dropLater), "", "removing a later file of a multiple input makes the answer stale");
     assert.deepEqual(errors, []);
   });
