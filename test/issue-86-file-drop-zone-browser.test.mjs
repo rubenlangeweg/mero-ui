@@ -250,6 +250,12 @@ test("issue #86: a ready zone overlays a wrapped input and echoes a file chosen 
     await page.addScriptTag({ content: await readFile(new URL("ui/mero.js", root), "utf8") });
     await page.waitForFunction(() => document.querySelector("#zone").hasAttribute("data-mero-drop-ready"));
     assert.equal(await page.locator("#echo").textContent(), "early.csv", "the echo shows the earlier choice once the native name is hidden");
+    await page.locator("#sheet").evaluate(input => {
+      const fresh = Object.assign(document.createElement("input"), { type: "file", name: "import", className: "mero-file", id: "sheet" });
+      input.replaceWith(fresh);
+      window.MeroUI.init(document.querySelector("#zone"));
+    });
+    assert.equal(await page.locator("#echo").textContent(), "", "init clears the name of a file the replaced input no longer holds");
     const [zone, input] = await Promise.all([page.locator("#zone").boundingBox(), page.locator("#sheet").boundingBox()]);
     for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(zone[key] - input[key]) <= 2, `the wrapped input covers the zone (${key})`);
   });
@@ -275,6 +281,7 @@ test("issue #86: a workspace upload tracks a file input attached with the form a
       <input name="other" type="file" form="elsewhere" aria-label="Other">
       <form id="upload" method="post" enctype="multipart/form-data" hx-post="/upload" hx-encoding="multipart/form-data" hx-target="find output" hx-sync="this:replace" data-mero-ws-upload>
         <input type="file" aria-label="Unsubmitted">
+        <input name="archive" type="file" aria-label="Archive" disabled>
         <button type="submit">Upload</button>
         <output></output>
       </form>
@@ -318,5 +325,13 @@ test("issue #86: a workspace upload tracks a file input attached with the form a
     // Lock the photo as hx-disable would once the request starts, then reset the form while it is pending.
     await page.evaluate(() => document.addEventListener("htmx:before:request", () => { document.querySelector('[name="photo"]').disabled = true; }, { capture: true, once: true }));
     assert.equal(await upload(() => page.evaluate(() => document.querySelector("#upload").reset())), "", "clearing a locked input during the request makes the answer stale");
+    // An input disabled before submit was never sent, so clearing it does not make the answer stale.
+    await page.getByLabel("Photo").setInputFiles(png("A.png"));
+    await page.getByLabel("Archive").evaluate(input => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["x"], "old.png", { type: "image/png" }));
+      input.files = transfer.files;
+    });
+    assert.equal(await upload(() => page.getByLabel("Archive").evaluate(input => { input.value = ""; })), "A.png passed", "clearing an input that was disabled before submit keeps the answer");
     assert.deepEqual(errors, []);
   });

@@ -751,10 +751,10 @@
     localizeTimes(root);
     syncShortcuts(root);
     // The native input stays visible until this runs, so a page without scripts still shows the chosen file.
-    // Echo a file chosen before the script ran, so hiding the native name loses nothing.
+    // Echo the input's current files, so hiding the native name loses nothing and a fresh input clears a stale name.
     for (const zone of matching(root, "[data-mero-drop]")) {
       const input = zone.querySelector('input[type="file"]');
-      if (input?.files?.length) echoFiles(input);
+      if (input) echoFiles(input);
       zone.setAttribute("data-mero-drop-ready", "");
     }
     for (const dialog of matching(root, "dialog[data-mero-autoopen]")) {

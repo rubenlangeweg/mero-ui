@@ -537,21 +537,22 @@
     state.observer.disconnect();
     snapSplits.delete(event.target);
   });
-  document.addEventListener("htmx:before:request", event => {
+  // htmx fires config:request after it serialized the body and before hx-disable locks fields,
+  // so the inputs enabled here are the ones sent. Disabled ones were left out of the body.
+  document.addEventListener("htmx:config:request", event => {
     const form = event.target.closest?.("[data-mero-ws-upload]");
-    if (form) uploadFiles.set(event.detail.ctx, uploadFile(form));
+    if (form) uploadFiles.set(event.detail.ctx, sentFiles(form));
   });
-  // The named file inputs the form owns (including form="id" ones outside it), whatever their name, each followed
-  // by all of its files. Any change to the inputs or their files makes the response stale. Disabled inputs count too:
-  // hx-disable can lock an input that was already sent, and a reset can still clear it.
-  function uploadFile(form) {
-    return Array.from(form.elements).filter(input => input.type === "file" && input.name)
-      .flatMap(input => [input, ...input.files]);
+  // The named file inputs the form owns (including form="id" ones outside it), whatever their name, with their files.
+  function sentFiles(form) {
+    return Array.from(form.elements).filter(input => input.type === "file" && input.name && !input.matches(":disabled"))
+      .map(input => ({ input, files: Array.from(input.files) }));
   }
+  // Stale when a sent input left the form or its files changed, even while hx-disable keeps it locked.
   function staleUpload(form, ctx) {
     if (!form.matches("[data-mero-ws-upload]") || !uploadFiles.has(ctx)) return false;
-    const sent = uploadFiles.get(ctx), current = uploadFile(form);
-    return current.length !== sent.length || current.some((item, index) => item !== sent[index]);
+    return uploadFiles.get(ctx).some(({ input, files }) => input.form !== form
+      || input.files.length !== files.length || files.some((file, index) => file !== input.files[index]));
   }
   document.addEventListener("htmx:before:swap", event => {
     const { ctx } = event.detail;
