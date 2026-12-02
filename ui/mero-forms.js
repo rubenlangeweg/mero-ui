@@ -157,7 +157,7 @@
     if (form?.matches(confirmSelector) && (!checkConfirmation(form) || requesting.has(form))) event.preventDefault();
   });
 
-  const lockedWidgets = "[data-mero-combo], [data-mero-multiselect], [data-mero-listbox], [data-mero-ws-number], [data-mero-ws-emoji], [data-mero-ws-editor] [data-format], [contenteditable]:not([contenteditable='false'])";
+  const lockedWidgets = "[data-mero-combo], [data-mero-multiselect], [data-mero-listbox], [data-mero-ws-number], [data-mero-ws-emoji], [data-mero-ws-editor] [data-format], [contenteditable]:not([contenteditable='false']), [data-mero-lock]";
 
   document.addEventListener("htmx:before:request", (event) => {
     const form = requestForm(event);
@@ -171,12 +171,22 @@
     if (form.matches("[data-mero-dirty]")) submittedSnapshots.set(form, snapshotForm(form));
     const buttons = [...form.elements].filter(control => !control.disabled && (control.type === "submit" || control.type === "image"));
     const keepEditable = (form.getAttribute("data-mero-form") || "").split(/\s+/).includes("keep-editable");
+    // A closed dialog under a lock may open as a modal mid-request and drop the inherited inert, so its contents keep their own locks.
+    const covers = (outer, node) => {
+      const closed = node.closest?.("dialog:not([open])");
+      return outer.contains(node) && (outer === closed || !outer.contains(closed));
+    };
     const widgetNodes = keepEditable ? [] : [...form.querySelectorAll(lockedWidgets)].filter(node => {
       const outer = node.parentElement?.closest?.(lockedWidgets);
-      return !node.closest?.("[inert]") && (!outer || outer === form || !form.contains(outer));
+      return !node.closest?.("[inert]") && (!outer || outer === form || !form.contains(outer) || !covers(outer, node));
     });
+    // A modal dialog does not inherit inert from its ancestors, so one open inside a locked wrapper gets its own lock.
+    if (!keepEditable) {
+      widgetNodes.push(...[...form.querySelectorAll("[data-mero-lock] dialog:modal, dialog[data-mero-lock]:modal")].filter(dialog =>
+        form.contains(dialog.closest("[data-mero-lock]")) && !dialog.hasAttribute("inert") && !widgetNodes.includes(dialog)));
+    }
     const inertNodes = keepEditable ? [] : [
-      ...[...form.elements].filter(control => !control.closest?.("[inert]") && !widgetNodes.some(node => node.contains(control)) &&
+      ...[...form.elements].filter(control => !control.closest?.("[inert]") && !widgetNodes.some(node => covers(node, control)) &&
         control.matches("input, select, textarea, [type=reset]") && !control.matches("[type=submit], [type=button], [type=image], [type=hidden]")),
       ...widgetNodes,
     ];
