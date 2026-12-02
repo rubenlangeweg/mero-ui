@@ -323,5 +323,33 @@ test("issue #83 review: dirty order is tracked per list and includes rows the se
       window.MeroUI.init(document.querySelector("#keyed"));
     });
     assert.equal(await keyedDisabled(), false);
+
+    // A row added while a multiselect differs keeps its arrival position, so moving it stays dirty once the multiselect is restored.
+    await tab.evaluate(markup => {
+      document.body.insertAdjacentHTML("beforeend", markup);
+      window.MeroUI.init(document.querySelector("#multi-form"));
+    }, `<form id="multi-form" data-mero-dirty><div data-mero-multiselect data-mero-multiselect-name="tags"><ul data-mero-multiselect-chips><li><input type="hidden" name="tags" value="web"></li></ul></div><table><tbody id="five" data-mero-reorder>${row("five", "a")}${row("five", "b")}</tbody></table><button id="multi-save">Save</button></form>`);
+    const multiDisabled = () => tab.evaluate(() => document.querySelector("#multi-save").disabled);
+    const setTag = value => tab.evaluate(value => {
+      const tag = document.querySelector('#multi-form input[name="tags"]');
+      tag.value = value;
+      tag.dispatchEvent(new Event("change", { bubbles: true }));
+    }, value);
+    assert.equal(await multiDisabled(), true);
+    await setTag("pos");
+    assert.equal(await multiDisabled(), false);
+    await tab.evaluate(() => {
+      const added = document.querySelector('#five [data-mero-reorder-id="b"]').cloneNode(true);
+      added.dataset.meroReorderId = "c";
+      added.querySelector("button").id = "five-c";
+      added.querySelector("input").value = "c";
+      document.querySelector("#five").append(added);
+      window.MeroUI.init(added);
+    });
+    await tab.focus("#five-c");
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await tab.evaluate(() => [...document.querySelectorAll("#five > tr")].map(row => row.dataset.meroReorderId).join(",")), "a,c,b");
+    await setTag("web");
+    assert.equal(await multiDisabled(), false);
     assert.deepEqual(errors, []);
   });
