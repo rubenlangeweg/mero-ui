@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Host widget lock:** added `data-mero-lock` for `ui/mero-forms.js`. Put it on the wrapper of a host widget inside a `data-mero-form`, such as a rich-text editor with its own toolbar, and Mero makes the whole subtree `inert` (its `type="button"` controls included) while the form's request is pending, then releases it when the request settles. It is documented in the reference and recorded in `test/api-surface.json`.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

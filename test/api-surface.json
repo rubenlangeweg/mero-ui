@@ -76,6 +76,7 @@
     "data-mero-live-status",
     "data-mero-load-superseded",
     "data-mero-locale",
+    "data-mero-lock",
     "data-mero-message-text",
     "data-mero-multiselect",
     "data-mero-multiselect-chips",

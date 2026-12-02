@@ -1,0 +1,91 @@
+import { browserConfig } from "../scripts/browser-config.mjs";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const root = new URL("../", import.meta.url);
+const playwright = await import(browserConfig.playwrightModule || "playwright").catch(error => {
+  if (error.code === "ERR_MODULE_NOT_FOUND" && !browserConfig.playwrightModule) return null;
+  throw error;
+});
+
+test("issue #81: data-mero-lock makes a host widget, its buttons included, inert while its data-mero-form is pending",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", err => errors.push(err.message));
+
+    const assets = {
+      "/mero.css": ["text/css", "ui/mero.css"],
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <link rel="stylesheet" href="/mero.css">
+      <script src="/htmx.js"></script>
+      <script defer src="/mero.js"></script>
+      <script defer src="/mero-forms.js"></script>
+    </head><body>
+      <form id="doc-form" data-mero-form hx-post="/save" hx-swap="none">
+        <div id="editor" data-mero-lock>
+          <div role="toolbar" aria-label="Formatting">
+            <button id="insert-table" type="button" onclick="document.getElementById('body').value += '|table|'">Insert table</button>
+          </div>
+          <div id="surface" contenteditable="true">Draft</div>
+          <textarea id="body" name="body" aria-label="Body">Draft</textarea>
+        </div>
+        <button id="other" type="button">Outside the lock</button>
+        <p data-mero-form-error role="alert" hidden></p>
+        <button id="save" type="submit">Save</button>
+      </form>
+    </body></html>`;
+
+    let arrived = null;
+    let release = null;
+    const bodies = [];
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (assets[pathname]) {
+        const [contentType, file] = assets[pathname];
+        return route.fulfill({ contentType, body: await readFile(new URL(file, root)) });
+      }
+      if (pathname === "/save") {
+        bodies.push(route.request().postData() || "");
+        arrived?.();
+        await new Promise(resolve => { release = resolve; });
+        return route.fulfill({ status: 500, headers: { "Mero-Form-Error": "Try again" }, body: "" });
+      }
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
+
+    const waitArrived = new Promise(resolve => { arrived = resolve; });
+    await page.locator("#save").click();
+    await waitArrived;
+    assert.match(bodies[0], /body=Draft/, "the locked textarea still submits");
+    assert.deepEqual(await page.evaluate(() => ({
+      editor: document.getElementById("editor").inert,
+      surface: document.getElementById("surface").inert,
+      body: document.getElementById("body").inert,
+      other: document.getElementById("other").inert,
+    })), { editor: true, surface: false, body: false, other: false }, "Mero locks the wrapper as one widget");
+
+    const box = await page.locator("#insert-table").boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    assert.equal(await page.locator("#body").inputValue(), "Draft", "the toolbar cannot change the draft while the save is pending");
+
+    release();
+    await page.locator("[data-mero-form-error]").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#editor").evaluate(el => el.inert), false, "the lock is released on settle");
+    await page.locator("#insert-table").click();
+    assert.equal(await page.locator("#body").inputValue(), "Draft|table|");
+    assert.deepEqual(errors, []);
+  });
