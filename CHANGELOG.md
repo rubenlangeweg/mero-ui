@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Combo dismissal survives swaps:** an htmx swap inside a static `[data-mero-combo]` (such as a lazily loaded command menu group) still reconciles its options but no longer reopens results the person closed with Escape. Typing or Arrow Down clears `data-mero-combo-dismissed` and reopens them, as in remote combos.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

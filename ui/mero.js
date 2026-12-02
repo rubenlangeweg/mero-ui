@@ -517,7 +517,7 @@
         input.removeAttribute("data-mero-combo-pending");
         input.removeAttribute("aria-busy");
       }
-      showComboResults(input);
+      if (!input.hasAttribute("data-mero-combo-dismissed")) showComboResults(input);
     }
   }
 
@@ -1025,9 +1025,9 @@
         (!list.hidden && target.closest("[data-mero-command]") && (event.key === "Home" || event.key === "End"))) {
         event.preventDefault();
         if (target.hasAttribute("data-mero-combo-pending")) return;
+        target.removeAttribute("data-mero-combo-dismissed");
         if (target.closest("[data-mero-combo-remote]") && (target.hasAttribute("data-mero-combo-error") ||
           target.value !== displayedQueries.get(target))) {
-          target.removeAttribute("data-mero-combo-dismissed");
           target.dispatchEvent(new CustomEvent("mero:query", { bubbles: true }));
           return;
         }
@@ -1052,11 +1052,11 @@
   document.addEventListener("input", event => {
     const input = event.target;
     if (!input.matches?.('[data-mero-combo] [role="combobox"]')) return;
+    input.removeAttribute("data-mero-combo-dismissed");
     if (input.closest("[data-mero-combo-remote]")) {
       const query = currentQueries.get(input);
       if (query?.value === input.value && input.hasAttribute("data-mero-combo-pending")) return;
       currentQueries.delete(input);
-      input.removeAttribute("data-mero-combo-dismissed");
       input.removeAttribute("data-mero-combo-error");
       // htmx's changed modifier suppresses the request if the user returns
       // to the same query before the debounce expires. Its results are still here.
