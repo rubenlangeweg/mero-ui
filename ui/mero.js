@@ -244,7 +244,7 @@
     return [...list.querySelectorAll(tabSelector)].filter(tab => tab.closest('[role="tablist"]') === list);
   }
 
-  function selectTab(tab) {
+  function setTab(tab) {
     const list = tab.closest('[role="tablist"]');
     if (!list || disabled(tab)) return false;
     const changed = tab.getAttribute("aria-selected") !== "true";
@@ -258,11 +258,19 @@
     return changed;
   }
 
-  // A person chose the tab. initTabs calls selectTab directly, so nothing fires at init.
-  function chooseTab(tab, focus) {
-    if (selectTab(tab)) tab.dispatchEvent(new CustomEvent("mero:tab", { bubbles: true, detail: { tab, panel: element(tab.getAttribute("aria-controls")) } }));
+  // A person chose the tab. initTabs calls setTab directly, so nothing fires at init.
+  function chooseTab(tab, focus, silent = false) {
+    const changed = setTab(tab);
+    if (changed && !silent) tab.dispatchEvent(new CustomEvent("mero:tab", { bubbles: true, detail: { tab, panel: element(tab.getAttribute("aria-controls")) } }));
     // Focus last, and only if a listener left this tab selected: a focus handler can select another tab.
     if (focus && tab.getAttribute("aria-selected") === "true") tab.focus();
+    return changed;
+  }
+
+  // A host script chooses a tab the way a person would, without a synthetic click.
+  function selectTab(tab, { focus = false, silent = false } = {}) {
+    if (!(tab instanceof Element) || tab.getRootNode() !== document || !tab.matches(tabSelector) || !tab.closest("[data-mero-tabs]") || disabled(tab)) return false;
+    return chooseTab(tab, focus, silent);
   }
 
   function initTabs(root) {
@@ -273,7 +281,7 @@
       const active = tabs.find(tab => tab.getAttribute("aria-selected") === "true" && !disabled(tab));
       const first = active ?? tabs.find(tab => !disabled(tab));
       component.toggleAttribute("data-mero-tabs-ready", Boolean(first));
-      if (first) selectTab(first);
+      if (first) setTab(first);
     }
   }
 
@@ -357,6 +365,8 @@
     const options = optionsFor(list);
     const current = element(input.getAttribute("aria-activedescendant"));
     if (!options.includes(current)) clearComboActive(input, list);
+    // Results the person dismissed stay closed and silent until they type, even if a swap replaced the list.
+    if (input.hasAttribute("data-mero-combo-dismissed")) return setComboOpen(input, false);
     const count = options.length;
     const empty = list.querySelector('[aria-disabled="true"]:not([hidden])');
     setComboOpen(input, Boolean(count || empty));
@@ -500,7 +510,7 @@
     if (!list) return;
     if (input.closest("[data-mero-multiselect]")) syncMultiselect(input.closest("[data-mero-multiselect]"));
     filterCombo(input);
-    if (input.closest("[data-mero-command]") && !input.hasAttribute("aria-activedescendant")) activateCombo(input, list, optionsFor(list)[0]);
+    if (!list.hidden && input.closest("[data-mero-command]") && !input.hasAttribute("aria-activedescendant")) activateCombo(input, list, optionsFor(list)[0]);
   }
 
   function reconcileCombos(root, request) {
@@ -832,7 +842,13 @@
       open(trigger.dataset.meroOpen, { trigger });
     }
     if (closer) {
-      event.preventDefault();
+      // A closer that submits a non-dialog form keeps its default action; the
+      // submission runs after this handler, so closing first does not cancel it.
+      const submits = (closer instanceof HTMLButtonElement || closer instanceof HTMLInputElement)
+        && (closer.type === "submit" || closer.type === "image") && closer.form
+        // Attributes, not form.method: a field named "method" shadows that property.
+        && (closer.getAttribute("formmethod") ?? closer.form.getAttribute("method") ?? "").toLowerCase() !== "dialog";
+      if (!submits) event.preventDefault();
       close(closer.closest("dialog"), { value: closer.dataset.meroClose });
     }
     if (target instanceof HTMLDialogElement && target.open && handlesDialog(target) && !target.matches("[data-mero-static], [role='alertdialog']")) {
@@ -1032,9 +1048,9 @@
         (!list.hidden && target.closest("[data-mero-command]") && (event.key === "Home" || event.key === "End"))) {
         event.preventDefault();
         if (target.hasAttribute("data-mero-combo-pending")) return;
+        target.removeAttribute("data-mero-combo-dismissed");
         if (target.closest("[data-mero-combo-remote]") && (target.hasAttribute("data-mero-combo-error") ||
           target.value !== displayedQueries.get(target))) {
-          target.removeAttribute("data-mero-combo-dismissed");
           target.dispatchEvent(new CustomEvent("mero:query", { bubbles: true }));
           return;
         }
@@ -1107,11 +1123,11 @@
   document.addEventListener("input", event => {
     const input = event.target;
     if (!input.matches?.('[data-mero-combo] [role="combobox"]')) return;
+    input.removeAttribute("data-mero-combo-dismissed");
     if (input.closest("[data-mero-combo-remote]")) {
       const query = currentQueries.get(input);
       if (query?.value === input.value && input.hasAttribute("data-mero-combo-pending")) return;
       currentQueries.delete(input);
-      input.removeAttribute("data-mero-combo-dismissed");
       input.removeAttribute("data-mero-combo-error");
       // htmx's changed modifier suppresses the request if the user returns
       // to the same query before the debounce expires. Its results are still here.
@@ -1510,5 +1526,5 @@
     });
   }
 
-  window.MeroUI = Object.freeze({ open, close, toast, init, cleanup, configure });
+  window.MeroUI = Object.freeze({ open, close, toast, init, cleanup, configure, selectTab });
 })();
