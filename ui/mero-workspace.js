@@ -541,8 +541,8 @@
     const form = event.target.closest?.("[data-mero-ws-upload]");
     if (form) uploadFiles.set(event.detail.ctx, uploadFile(form));
   });
-  // Every file input, whatever its name: a change to any of them makes the response stale.
-  function uploadFile(form) { return Array.from(form.querySelectorAll('input[type="file"]'), input => input.files[0]); }
+  // Every file input the form owns (including form="id" ones outside it), whatever its name: a change to any makes the response stale.
+  function uploadFile(form) { return Array.from(form.elements).filter(input => input.type === "file").map(input => input.files[0]); }
   function staleUpload(form, ctx) {
     if (!form.matches("[data-mero-ws-upload]") || !uploadFiles.has(ctx)) return false;
     const sent = uploadFiles.get(ctx);

@@ -377,9 +377,9 @@
 }
 :where(.mero-drop-zone) :where(strong) { color: var(--mero-text); font-size: .9rem; font-weight: 600; }
 :where(.mero-drop-zone) :where(p) { margin: 0; }
-:where(.mero-drop-zone) > :where(.mero-file) { inline-size: auto; max-inline-size: 100%; }
+:where(.mero-drop-zone) :where(.mero-file) { inline-size: auto; max-inline-size: 100%; }
 /* Once mero.js echoes the chosen files, the input covers the zone so a click or a drop anywhere reaches it. */
-:where(.mero-drop-zone[data-mero-drop-ready]) > :where(.mero-file) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
+:where(.mero-drop-zone[data-mero-drop-ready]) :where(.mero-file) { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; }
 :where(.mero-drop-zone):hover:not(:has(.mero-file:disabled)), :where(.mero-drop-zone)[data-dragging] {
   border-color: var(--mero-accent);
   background: color-mix(in srgb, var(--mero-accent) 7%, var(--mero-surface));

@@ -231,3 +231,79 @@ test("issue #86: a workspace upload is stale when any of its file inputs changed
     assert.equal(await page.locator("output").textContent(), "", "the answer for A.png does not show after B.png was chosen");
     assert.deepEqual(errors, []);
   });
+
+test("issue #86: a ready zone overlays a wrapped input and echoes a file chosen before mero.js ran",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const css = await readFile(new URL("ui/mero.css", root), "utf8");
+    await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style></head><body>
+      <div class="mero-drop-zone" id="zone" data-mero-drop>
+        <div class="wrap"><input class="mero-file" id="sheet" name="import" type="file" aria-label="Import"></div>
+        <p><strong>Drop a CSV file</strong></p>
+        <span id="echo" data-mero-file-name></span>
+      </div></body></html>`);
+    await page.locator("#sheet").setInputFiles({ name: "early.csv", mimeType: "text/csv", buffer: Buffer.from("a") });
+    await page.addScriptTag({ content: await readFile(new URL("ui/mero.js", root), "utf8") });
+    await page.waitForFunction(() => document.querySelector("#zone").hasAttribute("data-mero-drop-ready"));
+    assert.equal(await page.locator("#echo").textContent(), "early.csv", "the echo shows the earlier choice once the native name is hidden");
+    const [zone, input] = await Promise.all([page.locator("#zone").boundingBox(), page.locator("#sheet").boundingBox()]);
+    for (const key of ["x", "y", "width", "height"]) assert.ok(Math.abs(zone[key] - input[key]) <= 2, `the wrapped input covers the zone (${key})`);
+  });
+
+test("issue #86: a workspace upload tracks a file input attached with the form attribute",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const assets = {
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-workspace.js": ["text/javascript", "ui/mero-workspace.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <script src="/htmx.js"></script><script defer src="/mero.js"></script><script defer src="/mero-workspace.js"></script>
+    </head><body>
+      <input name="photo" type="file" form="upload" aria-label="Photo">
+      <input name="other" type="file" form="elsewhere" aria-label="Other">
+      <form id="upload" method="post" enctype="multipart/form-data" hx-post="/upload" hx-encoding="multipart/form-data" hx-target="find output" hx-sync="this:replace" data-mero-ws-upload>
+        <button type="submit">Upload</button>
+        <output></output>
+      </form>
+      <form id="elsewhere"></form>
+    </body></html>`;
+    let release;
+    let delayed = new Promise(resolve => { release = resolve; });
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (pathname === "/upload") { await delayed; return route.fulfill({ contentType: "text/html", body: "A.png passed" }); }
+      const asset = assets[pathname];
+      if (!asset) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ contentType: asset[0], body: await readFile(new URL(asset[1], root), "utf8") });
+    });
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => window.MeroUI && window.htmx);
+    const png = name => ({ name, mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
+    const upload = async change => {
+      await page.evaluate(() => { delete document.body.dataset.settled; document.querySelector("output").textContent = ""; });
+      await Promise.all([page.waitForRequest("**/upload"), page.getByRole("button", { name: "Upload" }).click()]);
+      await change();
+      await page.evaluate(() => document.addEventListener("htmx:finally:request", () => { document.body.dataset.settled = "true"; }, { once: true }));
+      release();
+      await page.waitForFunction(() => document.body.dataset.settled === "true");
+      delayed = new Promise(resolve => { release = resolve; });
+      return page.locator("output").textContent();
+    };
+    await page.getByLabel("Photo").setInputFiles(png("A.png"));
+    assert.equal(await upload(() => page.getByLabel("Photo").setInputFiles(png("B.png"))), "", "a changed form-owned photo makes the answer stale");
+    assert.equal(await upload(() => page.getByLabel("Other").setInputFiles(png("C.png"))), "A.png passed", "an input owned by another form does not");
+    assert.deepEqual(errors, []);
+  });
