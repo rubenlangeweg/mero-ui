@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Dialog closers can submit:** a `data-mero-close` submit button whose form is not `method="dialog"` (including a form reached through `form=`) now closes its dialog and still submits the form; plain closers, link closers and closers in `method="dialog"` forms or with `formmethod="dialog"` still only close.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.
