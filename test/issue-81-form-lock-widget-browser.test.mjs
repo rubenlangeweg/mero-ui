@@ -204,3 +204,80 @@ test("issue #81: modal dialogs in a data-mero-lock wrapper are locked even insid
     await page.waitForFunction(() => !document.getElementById("other-form").hasAttribute("aria-busy"));
     assert.deepEqual(errors, []);
   });
+
+test("issue #81: a dialog closed when the request starts and opened mid-request stays locked inside a data-mero-lock wrapper",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", err => errors.push(err.message));
+
+    const assets = {
+      "/mero.css": ["text/css", "ui/mero.css"],
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <link rel="stylesheet" href="/mero.css">
+      <script src="/htmx.js"></script>
+      <script defer src="/mero.js"></script>
+      <script defer src="/mero-forms.js"></script>
+    </head><body>
+      <form id="doc-form" data-mero-form hx-post="/save" hx-swap="none">
+        <div id="editor" data-mero-lock>
+          <dialog id="late-dialog" aria-label="Link">
+            <input id="late-field" name="href" value="a" aria-label="Link">
+            <div id="late-surface" contenteditable="true">Caption</div>
+          </dialog>
+        </div>
+        <p data-mero-form-error role="alert" hidden></p>
+        <button id="save" type="submit">Save</button>
+      </form>
+    </body></html>`;
+
+    let arrived = null;
+    let release = null;
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (assets[pathname]) {
+        const [contentType, file] = assets[pathname];
+        return route.fulfill({ contentType, body: await readFile(new URL(file, root)) });
+      }
+      if (pathname === "/save") {
+        arrived?.();
+        await new Promise(resolve => { release = resolve; });
+        return route.fulfill({ status: 500, body: "" });
+      }
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
+    const locks = () => page.evaluate(() => ({
+      field: document.getElementById("late-field").inert,
+      surface: document.getElementById("late-surface").inert,
+    }));
+
+    const waitArrived = new Promise(resolve => { arrived = resolve; });
+    await page.locator("#save").click();
+    await waitArrived;
+    // Host code opens the modal while the save is pending; a modal does not inherit the wrapper's inert.
+    await page.evaluate(() => document.getElementById("late-dialog").showModal());
+    assert.deepEqual(await locks(), { field: true, surface: true }, "the dialog's field and widget keep their own locks");
+    const box = await page.locator("#late-field").boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.type("z");
+    assert.equal(await page.locator("#late-field").inputValue(), "a", "the field cannot be edited while pending");
+
+    release();
+    await page.waitForFunction(() => !document.getElementById("late-field").inert);
+    assert.deepEqual(await locks(), { field: false, surface: false }, "settle releases them");
+    await page.locator("#late-field").fill("b");
+    assert.equal(await page.locator("#late-field").inputValue(), "b");
+    assert.deepEqual(errors, []);
+  });
