@@ -132,6 +132,7 @@ test("issue #81: modal dialogs in a data-mero-lock wrapper are locked even insid
     </head><body>
       <form id="doc-form" data-mero-form hx-post="/save" hx-swap="none">
         <div id="root-editor" contenteditable="true">
+          <dialog id="host-dialog" data-mero-lock aria-label="Lock host"><button type="button">Insert</button></dialog>
           <div id="nested-lock" data-mero-lock contenteditable="false">
             <dialog id="nested-dialog" aria-label="Nested"><button type="button">Insert</button></dialog>
           </div>
@@ -144,6 +145,12 @@ test("issue #81: modal dialogs in a data-mero-lock wrapper are locked even insid
         <p data-mero-form-error role="alert" hidden></p>
         <button id="save" type="submit">Save</button>
       </form>
+      <div id="page-lock" data-mero-lock>
+        <form id="other-form" data-mero-form hx-post="/save" hx-swap="none">
+          <dialog id="unlocked-dialog" aria-label="Not opted in"><button type="button">Help</button></dialog>
+          <button type="submit">Save</button>
+        </form>
+      </div>
     </body></html>`;
 
     let arrived = null;
@@ -168,21 +175,32 @@ test("issue #81: modal dialogs in a data-mero-lock wrapper are locked even insid
     const state = () => page.evaluate(() => ({
       nested: document.getElementById("nested-dialog").inert,
       insideInert: document.getElementById("inert-dialog").inert,
+      host: document.getElementById("host-dialog").inert,
       section: document.getElementById("host-inert").hasAttribute("inert"),
     }));
+    const settledState = { nested: false, insideInert: false, host: false, section: true };
 
-    for (const id of ["nested-dialog", "inert-dialog"]) {
+    for (const id of ["nested-dialog", "inert-dialog", "host-dialog"]) {
       await page.evaluate(id => document.getElementById(id).showModal(), id);
       const waitArrived = new Promise(resolve => { arrived = resolve; });
       await page.evaluate(() => document.getElementById("doc-form").requestSubmit());
       await waitArrived;
       const pending = await state();
-      assert.equal(id === "nested-dialog" ? pending.nested : pending.insideInert, true, `${id} is locked while pending`);
+      assert.equal({ "nested-dialog": pending.nested, "inert-dialog": pending.insideInert, "host-dialog": pending.host }[id], true, `${id} is locked while pending`);
       assert.equal(pending.section, true);
       release();
       await page.waitForFunction(() => !document.getElementById("doc-form").hasAttribute("aria-busy"));
-      assert.deepEqual(await state(), { nested: false, insideInert: false, section: true }, "settle releases only Mero's locks");
+      assert.deepEqual(await state(), settledState, "settle releases only Mero's locks");
       await page.evaluate(id => document.getElementById(id).close(), id);
     }
+
+    // A data-mero-lock wrapper around the whole form is not an opt-in inside it: its modal stays usable.
+    await page.evaluate(() => document.getElementById("unlocked-dialog").showModal());
+    const waitArrived = new Promise(resolve => { arrived = resolve; });
+    await page.evaluate(() => document.getElementById("other-form").requestSubmit());
+    await waitArrived;
+    assert.equal(await page.locator("#unlocked-dialog").evaluate(el => el.inert), false, "a modal outside any lock inside the form is not locked");
+    release();
+    await page.waitForFunction(() => !document.getElementById("other-form").hasAttribute("aria-busy"));
     assert.deepEqual(errors, []);
   });
