@@ -765,9 +765,7 @@
 
   document.addEventListener("pointerdown", event => {
     const target = event.target;
-    // A dialog whose data-mero-form request is pending (aria-busy) keeps its backdrop click.
-    const saving = target instanceof HTMLDialogElement && [...target.querySelectorAll("form[data-mero-form][aria-busy='true']")].some(form => form.closest("dialog") === target);
-    if (target instanceof HTMLDialogElement && handlesDialog(target)) pointerStarts.set(target, outsideDialog(event, target) && !saving);
+    if (target instanceof HTMLDialogElement && handlesDialog(target)) pointerStarts.set(target, outsideDialog(event, target));
     if (target.closest?.("[data-mero-combo] [role='option']")) event.preventDefault();
   });
 
@@ -833,7 +831,8 @@
     if (target instanceof HTMLDialogElement && target.open && handlesDialog(target) && !target.matches("[data-mero-static], [role='alertdialog']")) {
       const beganOutside = pointerStarts.get(target);
       pointerStarts.delete(target);
-      if (beganOutside && outsideDialog(event, target)) close(target);
+      // mero-forms.js keeps a dialog open while one of its data-mero-form requests is pending.
+      if (beganOutside && outsideDialog(event, target) && !lifecycle.dialogSaving?.(target)) close(target);
     }
     if (tab?.closest("[data-mero-tabs]")) chooseTab(tab);
     const combo = option?.closest("[data-mero-combo]");

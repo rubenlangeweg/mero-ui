@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Dialog close lock while saving:** while a `data-mero-form` request inside a dialog is pending, `ui/mero-forms.js` disables the dialog's `[data-mero-close]` buttons and ignores Escape (keydown and the native `cancel` event), and `ui/mero.js` skips the backdrop light-dismiss. All of these come back in the same `htmx:finally:request` release that re-enables the submit buttons, so a dialog can no longer be dismissed mid-save.
+- **Dialog close lock while saving:** while any `data-mero-form` request inside a dialog is pending, `ui/mero-forms.js` disables the dialog's `[data-mero-close]` buttons (other close controls, such as links, go `inert`) and ignores Escape (keydown and the native `cancel` event), and `ui/mero.js` skips the backdrop light-dismiss. The last of the dialog's requests to settle releases them in its `htmx:finally:request`, so a dialog can no longer be dismissed mid-save.
 
 ## 1.1.0 · 29 November 2026
 
