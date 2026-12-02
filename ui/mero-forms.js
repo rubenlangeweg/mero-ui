@@ -422,6 +422,7 @@
   const submittingNative = new WeakSet();
   const multiSnapshot = multi => [...multi.querySelectorAll('[data-mero-multiselect-chips] input[type="hidden"]')].map(i => i.value).join("\0");
   const selectSnapshot = select => [...select.selectedOptions].map(option => option.value).join("\0");
+  const reorderIds = form => new Map([...form.querySelectorAll("[data-mero-reorder]")].map(list => [list, [...list.children].filter(row => row.hasAttribute("data-mero-reorder-id")).map(row => row.dataset.meroReorderId)]));
   const isTrackableField = control => control.matches("input, select, textarea") && !control.matches("[type=submit], [type=button], [type=reset], [type=image]");
 
   function syncSavedDefaults(form, snapshot) {
@@ -466,7 +467,7 @@
       const chips = lifecycle.captureMultiChips?.(multi);
       if (chips) multiChips.set(multi, chips);
     }
-    return { fields, multis, multiChips };
+    return { fields, multis, multiChips, order: new WeakMap(reorderIds(form)) };
   }
 
   function indexFormControls(form, names) {
@@ -498,10 +499,18 @@
       baseline = snapshotForm(form);
       formBaselines.set(form, baseline);
     }
+    // mero:reorder moves rows without changing values, so compare each list's row IDs with its own baseline.
+    // Lists and rows the server adds join the baseline as they first appear (before any early return); removed rows are ignored.
+    const moved = [...reorderIds(form)].map(([list, ids]) => {
+      const saved = baseline.order.get(list) ?? baseline.order.set(list, []).get(list);
+      ids.forEach((id, at) => { if (!saved.includes(id)) saved.splice(at && saved.indexOf(ids[at - 1]) + 1, 0, id); });
+      return saved.filter(id => ids.includes(id)).join("\0") !== ids.join("\0");
+    }).includes(true);
     for (const multi of form.querySelectorAll("[data-mero-multiselect]")) {
       if (!baseline.multis.has(multi)) baseline.multis.set(multi, multiSnapshot(multi));
       if (multiSnapshot(multi) !== baseline.multis.get(multi)) return true;
     }
+    if (moved) return true;
     const clearPwd = form.hasAttribute("data-mero-clear-passwords");
     return [...form.elements].some(control => {
       if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) return false;
@@ -646,7 +655,7 @@
     confirms.forEach(checkConfirmation);
   }
   lifecycle.init.add(initForms);
-  for (const type of ["input", "change"]) document.addEventListener(type, event => {
+  for (const type of ["input", "change", "mero:reorder"]) document.addEventListener(type, event => {
     const form = event.target.form ?? event.target.closest?.("form");
     if (!form || !(form.matches("[data-mero-dirty]") || form.querySelector("[data-mero-show-when]"))) return;
     const multi = event.target.closest?.("[data-mero-multiselect]");
