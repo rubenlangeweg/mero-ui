@@ -766,8 +766,8 @@
   });
   // The chips as the swap rendered them, before the person can edit them again.
   document.addEventListener("htmx:before:settle", event => {
-    for (const [, before] of swapDefaults.get(event.detail.task) ?? []) {
-      before.rendered = new Map([...before.multis.keys()].filter(multi => multi.isConnected).map(multi => [multi, [multiSnapshot(multi), chipList(multi), lifecycle.captureMultiChips?.(multi)]]));
+    for (const [form, before] of swapDefaults.get(event.detail.task) ?? []) {
+      before.rendered = new Map([...form.querySelectorAll("[data-mero-multiselect]")].map(multi => [multi, [multiSnapshot(multi), chipList(multi), lifecycle.captureMultiChips?.(multi)]]));
     }
   });
   document.addEventListener("htmx:after:settle", event => {
