@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Dialog sizes:** `.mero-dialog` now reads its width from `--mero-dialog-size` (default `28rem`) and keeps its `1.5rem` viewport gutter, and the new `.mero-dialog-wide` variant sets it to `44rem` to match `.mero-sheet`, so hosts no longer restate the whole `inline-size` expression for a wider dialog.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.

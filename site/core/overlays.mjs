@@ -106,7 +106,35 @@ export const groups = [
       }],
     ]),
     item("modal", "Modal", "Open a centered, named dialog with native focus containment.",
-      overlay("demo-modal", "Workspace details", "Only workspace managers can change access.")),
+      overlay("demo-modal", "Workspace details", "Only workspace managers can change access."),
+      "The dialog is 28rem wide and keeps a 1.5rem gutter on narrow screens. Add mero-dialog-wide for 44rem, the width of a sheet, or set --mero-dialog-size on the dialog for another width; the gutter stays.", [
+      ["Wide", `
+      <button class="mero-button mero-button-primary" type="button" data-mero-open="demo-wide-dialog">Restore changes</button>
+      <dialog class="mero-dialog mero-dialog-wide" id="demo-wide-dialog" aria-labelledby="demo-wide-dialog-title" aria-describedby="demo-wide-dialog-description">
+        <div class="mero-dialog-body mero-stack">
+          <div>
+            <h2 class="mero-dialog-title" id="demo-wide-dialog-title">Restore changes</h2>
+            <p class="mero-description" id="demo-wide-dialog-description">Compare each field before you restore it.</p>
+          </div>
+          <div class="mero-table-wrap">
+            <table class="mero-table mero-table-compact">
+              <thead><tr><th scope="col">Field</th><th scope="col">Recorded</th><th scope="col">Current</th><th scope="col">Restore to</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Name</th><td>Studio North</td><td>Studio North East</td><td>Studio North</td></tr>
+                <tr><th scope="row">Region</th><td>Amsterdam</td><td>Rotterdam</td><td>Amsterdam</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mero-dialog-footer">
+            <button class="mero-button mero-button-secondary" type="button" data-mero-close autofocus>Cancel</button>
+            <button class="mero-button mero-button-primary" type="button" data-mero-close>Restore</button>
+          </div>
+        </div>
+      </dialog>`, {
+        description: "Give side-by-side content more room in a centered dialog.",
+        notes: "Add mero-dialog-wide to a mero-dialog for 44rem. For another width, set --mero-dialog-size, for example --mero-dialog-size: 36rem. Narrow screens keep Mero's 1.5rem gutter either way, so don't restate it in your own inline-size.",
+      }],
+    ]),
     item("command-menu", "Command Menu", "Press Cmd or Ctrl K to search pages and actions returned by your server.", `
       <button class="mero-button mero-button-outline" type="button" data-mero-open="demo-command" aria-keyshortcuts="Meta+K Control+K">Search commands <kbd class="mero-kbd">Ctrl K</kbd></button>
       <dialog class="mero-dialog mero-command" id="demo-command" data-mero-command aria-label="Commands">
