@@ -854,7 +854,8 @@
     if (target instanceof HTMLDialogElement && target.open && handlesDialog(target) && !target.matches("[data-mero-static], [role='alertdialog']")) {
       const beganOutside = pointerStarts.get(target);
       pointerStarts.delete(target);
-      if (beganOutside && outsideDialog(event, target)) close(target);
+      // mero-forms.js keeps a dialog open while one of its data-mero-form requests is pending.
+      if (beganOutside && outsideDialog(event, target) && !lifecycle.dialogSaving?.(target)) close(target);
     }
     if (tab?.closest("[data-mero-tabs]")) chooseTab(tab);
     const combo = option?.closest("[data-mero-combo]");
