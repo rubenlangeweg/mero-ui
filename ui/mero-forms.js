@@ -750,6 +750,11 @@
   // The swapping request's own form keeps its submitted snapshot (mero:form-saved).
   const swapDefaults = new WeakMap();
   const chipList = multi => multi.querySelector("[data-mero-multiselect-chips]");
+  const multiEdits = new WeakMap();
+  for (const type of ["input", "change"]) document.addEventListener(type, event => {
+    const multi = event.target.closest?.("[data-mero-multiselect]");
+    if (multi) multiEdits.set(multi, (multiEdits.get(multi) ?? 0) + 1);
+  }, true);
   document.addEventListener("htmx:before:swap", event => {
     const { ctx, tasks } = event.detail;
     const source = ctx.sourceElement;
@@ -759,6 +764,8 @@
       if (own.includes(form) || !formBaselines.has(form)) continue;
       const snapshot = defaultsSnapshot(form);
       snapshot.lists = new Map([...snapshot.multis.keys()].map(multi => [multi, chipList(multi)]));
+      snapshot.rows = reorderIds(form);
+      snapshot.edits = new Map([...snapshot.multis.keys()].map(multi => [multi, multiEdits.get(multi) ?? 0]));
       before.set(form, snapshot);
     }
     for (const task of tasks) swapDefaults.set(task, before);
@@ -771,8 +778,14 @@
       for (const [control, value] of snapshot.fields) {
         if (before.fields.get(control) === value && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
       }
+      // A list keeps its saved order unless the swap changed its rows; a reorder alone is the user's draft.
+      for (const [list, ids] of reorderIds(form)) {
+        if (before.rows.get(list)?.join("\0") === ids.join("\0") && previous.order.has(list)) snapshot.order.set(list, previous.order.get(list));
+      }
       for (const [multi, value] of snapshot.multis) {
-        if (before.multis.get(multi) !== value || before.lists.get(multi) !== chipList(multi)) continue;
+        // Chips the user changed while the swap was pending are a draft, not the server's defaults.
+        const rendered = before.multis.get(multi) !== value || before.lists.get(multi) !== chipList(multi);
+        if (rendered && (multiEdits.get(multi) ?? 0) === before.edits.get(multi)) continue;
         snapshot.multiChips.delete(multi);
         if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
       }

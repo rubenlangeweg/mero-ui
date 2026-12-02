@@ -138,7 +138,8 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
       ${form("a", "n", "", { extra: '<input name="children" value="a" aria-label="Children">' })}${form("a", "c", "data-keep")}
       ${form("a", "m", "", { formAttr: "hx-morph-skip-children" })}${form("a", "l", "", { listAttr: "hx-preserve" })}
       ${form("a", "r")}${form("a", "i", "", { extra: '<input id="i-note" name="note" value="a" hx-morph-skip-children aria-label="Note">' })}${form("a", "v", "", { chipsAttr: "data-veto" })}${rejectForm("a", "t-save")}
-      ${form("a", "x")}<input id="x-ext" type="hidden" name="ext" form="x" value="a"></body></html>`;
+      ${form("a", "x")}<input id="x-ext" type="hidden" name="ext" form="x" value="a">
+      ${form("a", "o", "", { extra: '<ul id="o-rows" data-mero-reorder><li data-mero-reorder-id="1">1</li><li data-mero-reorder-id="2">2</li></ul>' })}${form("a", "u")}</body></html>`;
 
     await page.route("http://mero.test/**", async route => {
       const { pathname } = new URL(route.request().url());
@@ -300,6 +301,29 @@ test("issue #79: only a swap that re-renders a dirty form rebases it, using norm
     assert.equal(await saveDisabled("x"), false);
     await swap("/form-x", "#x", "outerMorph");
     assert.equal(await saveDisabled("x"), false, "an external control outside the swap stays dirty");
+
+    // An unrelated swap keeps an unsaved reorder dirty.
+    await page.evaluate(() => {
+      const rows = document.getElementById("o-rows");
+      rows.prepend(rows.lastElementChild);
+      rows.dispatchEvent(new CustomEvent("mero:reorder", { bubbles: true }));
+    });
+    assert.equal(await saveDisabled("o"), false);
+    await swap("/notice", "#area", "beforeend");
+    await page.evaluate(() => document.getElementById("o").dispatchEvent(new Event("change", { bubbles: true })));
+    assert.equal(await saveDisabled("o"), false, "an unrelated swap keeps the reorder unsaved");
+
+    // Chips the user changes while an unrelated swap settles stay unsaved, and Reset restores the server's chips.
+    await page.evaluate(() => document.addEventListener("htmx:before:settle", () => {
+      const chips = document.getElementById("u-chips");
+      chips.replaceChildren();
+      chips.closest("[data-mero-multiselect]").querySelector("[role=combobox]").dispatchEvent(new Event("change", { bubbles: true }));
+    }, { once: true }));
+    await swap("/notice", "#area", "beforeend");
+    await page.evaluate(() => document.getElementById("u").dispatchEvent(new Event("change", { bubbles: true })));
+    assert.equal(await saveDisabled("u"), false, "a chip edit made mid-swap stays unsaved");
+    await page.evaluate(() => HTMLFormElement.prototype.reset.call(document.getElementById("u")));
+    await page.waitForFunction(() => document.querySelector("#u-chips [data-value]")?.dataset.value === "a");
 
     // A newly inserted form starts from its live values.
     await swap("/fresh", "#fresh", "innerHTML");
