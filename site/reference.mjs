@@ -65,7 +65,7 @@ const methods = [
 const attributes = [
   ["Core", "mero.js", [
     ["data-mero-open", "On a button. The value is the ID of the <code>&lt;dialog&gt;</code> to open as a modal."],
-    ["data-mero-close", "On a control inside a dialog. Closes it. The value becomes the dialog’s <code>returnValue</code>."],
+    ["data-mero-close", "On a control inside a dialog. Closes it. The value becomes the dialog’s <code>returnValue</code>. A submit button still submits its form, including one named by <code>form=</code>, unless the effective method is <code>dialog</code>: the button’s <code>formmethod</code> when set, otherwise the form’s <code>method</code>. So <code>formmethod=\"dialog\"</code> in a POST form only closes, and <code>formmethod=\"post\"</code> in a <code>method=\"dialog\"</code> form submits."],
     ["data-mero-autoopen", "On a dialog. Opens it as soon as it is on the page or swapped in."],
     ["data-mero-static", "On a dialog. A click on the backdrop does not close it."],
     ["data-mero-dialog", "On a dialog without <code>.mero-dialog</code>. Opts the dialog into backdrop light-dismiss under the default <code>dialogBackdrop: \"mero-only\"</code> mode."],
@@ -91,7 +91,7 @@ const attributes = [
     ["*data-mero-active", "On the option highlighted with the keyboard."],
     ["*data-mero-combo-pending", "On the combobox input while a request for options is in flight."],
     ["*data-mero-combo-error", "On the combobox input after a request for options failed."],
-    ["*data-mero-combo-dismissed", "On the combobox input after Escape. Dismissal clears the active option and blocks late responses. Arrow Down requests fresh options when the server has yet to confirm the current query."],
+    ["*data-mero-combo-dismissed", "On the combobox input after Escape. Dismissal clears the active option and keeps results closed through late responses and swaps inside the combo, until the person types or presses Arrow Down. Arrow Down requests fresh options when the server has yet to confirm the current query."],
     ["*data-mero-error", "On the combobox status element while it shows an error."],
     ["*data-mero-tooltip-below", "On a tooltip placed below its anchor because there is no room above."],
     ["*data-mero-tooltip-dismissed", "On a tooltip closed with Escape, until the pointer and focus leave it."],
