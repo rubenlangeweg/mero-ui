@@ -176,8 +176,8 @@
       return !node.closest?.("[inert]") && (!outer || outer === form || !form.contains(outer));
     });
     // A modal dialog does not inherit inert from its ancestors, so one open inside a locked wrapper gets its own lock.
-    for (const lock of widgetNodes.filter(node => node.matches("[data-mero-lock]"))) {
-      widgetNodes.push(...[...lock.querySelectorAll("dialog:modal")].filter(dialog => !dialog.closest("[inert]") && !widgetNodes.includes(dialog)));
+    if (!keepEditable) {
+      widgetNodes.push(...[...form.querySelectorAll("[data-mero-lock] dialog:modal")].filter(dialog => !dialog.hasAttribute("inert") && !widgetNodes.includes(dialog)));
     }
     const inertNodes = keepEditable ? [] : [
       ...[...form.elements].filter(control => !control.closest?.("[inert]") && !widgetNodes.some(node => node.contains(control)) &&

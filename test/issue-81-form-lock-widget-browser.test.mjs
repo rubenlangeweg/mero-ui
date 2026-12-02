@@ -107,3 +107,82 @@ test("issue #81: data-mero-lock makes a host widget, its buttons included, inert
     assert.equal(await page.locator("#body").inputValue(), "Draft|table||row|");
     assert.deepEqual(errors, []);
   });
+
+test("issue #81: modal dialogs in a data-mero-lock wrapper are locked even inside a root widget or an inert section",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", err => errors.push(err.message));
+
+    const assets = {
+      "/mero.css": ["text/css", "ui/mero.css"],
+      "/mero.js": ["text/javascript", "ui/mero.js"],
+      "/mero-forms.js": ["text/javascript", "ui/mero-forms.js"],
+      "/htmx.js": ["text/javascript", "public/vendor/htmx.min.js"],
+    };
+    const html = `<!doctype html><html lang="en"><head>
+      <link rel="stylesheet" href="/mero.css">
+      <script src="/htmx.js"></script>
+      <script defer src="/mero.js"></script>
+      <script defer src="/mero-forms.js"></script>
+    </head><body>
+      <form id="doc-form" data-mero-form hx-post="/save" hx-swap="none">
+        <div id="root-editor" contenteditable="true">
+          <div id="nested-lock" data-mero-lock contenteditable="false">
+            <dialog id="nested-dialog" aria-label="Nested"><button type="button">Insert</button></dialog>
+          </div>
+        </div>
+        <div id="lock" data-mero-lock>
+          <section id="host-inert" inert>
+            <dialog id="inert-dialog" aria-label="Inside inert"><button type="button">Insert</button></dialog>
+          </section>
+        </div>
+        <p data-mero-form-error role="alert" hidden></p>
+        <button id="save" type="submit">Save</button>
+      </form>
+    </body></html>`;
+
+    let arrived = null;
+    let release = null;
+    await page.route("http://mero.test/**", async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+      if (assets[pathname]) {
+        const [contentType, file] = assets[pathname];
+        return route.fulfill({ contentType, body: await readFile(new URL(file, root)) });
+      }
+      if (pathname === "/save") {
+        arrived?.();
+        await new Promise(resolve => { release = resolve; });
+        return route.fulfill({ status: 500, body: "" });
+      }
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.goto("http://mero.test/");
+    await page.waitForFunction(() => Boolean(window.MeroUI && window.htmx));
+    const state = () => page.evaluate(() => ({
+      nested: document.getElementById("nested-dialog").inert,
+      insideInert: document.getElementById("inert-dialog").inert,
+      section: document.getElementById("host-inert").hasAttribute("inert"),
+    }));
+
+    for (const id of ["nested-dialog", "inert-dialog"]) {
+      await page.evaluate(id => document.getElementById(id).showModal(), id);
+      const waitArrived = new Promise(resolve => { arrived = resolve; });
+      await page.evaluate(() => document.getElementById("doc-form").requestSubmit());
+      await waitArrived;
+      const pending = await state();
+      assert.equal(id === "nested-dialog" ? pending.nested : pending.insideInert, true, `${id} is locked while pending`);
+      assert.equal(pending.section, true);
+      release();
+      await page.waitForFunction(() => !document.getElementById("doc-form").hasAttribute("aria-busy"));
+      assert.deepEqual(await state(), { nested: false, insideInert: false, section: true }, "settle releases only Mero's locks");
+      await page.evaluate(id => document.getElementById(id).close(), id);
+    }
+    assert.deepEqual(errors, []);
+  });
