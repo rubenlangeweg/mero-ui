@@ -63,7 +63,7 @@ test("issue #85: each App Layout arrangement gives the page one h1, in the heade
     }
   });
 
-test("issue #85: the catalog page and standalone preview of each App Layout arrangement keep one h1",
+test("issue #85: the standalone preview of each App Layout arrangement keeps the template's h1 as its only h1",
   { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
     const server = createApp();
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -74,15 +74,15 @@ test("issue #85: the catalog page and standalone preview of each App Layout arra
     const page = await browser.newPage({ reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
     const base = "http://127.0.0.1:" + server.address().port;
-    for (const [id, query, name] of [
-      ["app-layout", "", "App Layout"],
-      ["app-layout", "?variant=Page%20Header%20in%20content", "App Layout"],
-      ["sidebar", "", "Sidebar"],
+    // The preview shows the copied template unchanged, so it drops the catalog's hidden title when the template has an h1.
+    for (const [route, title] of [
+      ["/preview/app-layout", "Release room"],
+      ["/preview/app-layout?variant=Page%20Header%20in%20content", "Spring collection"],
+      ["/preview/sidebar", "Workspace"],
+      ["/preview/navbar", "Navbar"],
     ]) {
-      for (const route of [`/components/${id}${query}`, `/preview/${id}${query}`]) {
-        await page.goto(base + route);
-        // Count every h1 in the document, including visually hidden ones assistive technology still reads.
-        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("h1")].map(h1 => h1.textContent.trim())), [name], route);
-      }
+      await page.goto(base + route);
+      // Count every h1 in the document, including visually hidden ones assistive technology still reads.
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("h1")].map(h1 => h1.textContent.trim())), [title], route);
     }
   });
