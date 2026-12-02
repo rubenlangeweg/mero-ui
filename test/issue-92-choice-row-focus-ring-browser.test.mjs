@@ -26,6 +26,7 @@ test("issue #92: the focus ring of a choice in label.mero-row never overlaps its
       </label>
       <label class="mero-row"><input id="short-cb" class="mero-checkbox" type="checkbox" /> <span id="short-cb-text">Notify me</span></label>
       <label class="mero-row"><input id="long-radio" class="mero-radio" type="radio" name="r" /> <span id="long-radio-text">${long}</span></label>
+      <label class="mero-row" id="narrow-row" style="inline-size: 100px"><input id="narrow-switch" class="mero-switch" type="checkbox" role="switch" /> <span id="narrow-switch-text">Weekly inventory digest</span></label>
       <div class="mero-row" id="buttons" style="inline-size: 120px">
         <button class="mero-button">First</button><button class="mero-button">Second</button>
       </div>
@@ -39,7 +40,7 @@ test("issue #92: the focus ring of a choice in label.mero-row never overlaps its
     });
     await page.goto("http://mero.test/");
 
-    for (const [control, label] of [["long-cb", "long-cb-text"], ["short-cb", "short-cb-text"], ["long-radio", "long-radio-text"]]) {
+    for (const [control, label] of [["long-cb", "long-cb-text"], ["short-cb", "short-cb-text"], ["long-radio", "long-radio-text"], ["narrow-switch", "narrow-switch-text"]]) {
       await page.keyboard.press("Tab");
       const metrics = await page.evaluate(([controlId, labelId]) => {
         const input = document.getElementById(controlId);
@@ -64,6 +65,12 @@ test("issue #92: the focus ring of a choice in label.mero-row never overlaps its
         assert.ok(line.left >= metrics.ring.right, `${label} wraps beside the control, not below its ring (line starts at ${line.left}px, ring ends at ${metrics.ring.right}px)`);
       }
     }
+
+    const narrow = await page.evaluate(() => {
+      const row = document.getElementById("narrow-row");
+      return { scrollWidth: row.scrollWidth, clientWidth: row.clientWidth };
+    });
+    assert.ok(narrow.scrollWidth <= narrow.clientWidth, `a narrow switch row breaks its label instead of overflowing (${narrow.scrollWidth}px in ${narrow.clientWidth}px)`);
 
     const buttons = await page.evaluate(() => {
       const row = document.getElementById("buttons");

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Choice row focus ring:** a `label.mero-row` wrapping a `.mero-checkbox`, `.mero-radio` or `.mero-switch` no longer inherits `.mero-row`'s `flex-wrap: wrap`. A long label now wraps beside the control, 8 px (`--mero-control-gap`) from it, instead of dropping onto a new line 3 px below the 5 px focus ring, where the ring touched the text's first letter.
+- **Choice row focus ring:** a `label.mero-row` wrapping a `.mero-checkbox`, `.mero-radio` or `.mero-switch` no longer inherits `.mero-row`'s `flex-wrap: wrap`. A long label now wraps beside the control (breaking an overlong word with `overflow-wrap: anywhere` rather than overflowing a narrow row), 8 px (`--mero-control-gap`) from it, instead of dropping onto a new line 3 px below the 5 px focus ring, where the ring touched the text's first letter.
 
 ## 1.1.0 · 29 November 2026
 

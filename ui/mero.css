@@ -401,6 +401,7 @@
 :where(.mero-checkbox-group > label, .mero-radio-group > label, label.mero-row:has(> .mero-checkbox, > .mero-radio, > .mero-switch)) {
   display: flex;
   flex-wrap: nowrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: var(--mero-control-gap);
   min-block-size: 1.75rem;
