@@ -513,9 +513,7 @@
     for (const control of form.elements) {
       if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) continue;
       if (clearPwd && control.matches("input[type=password]")) continue;
-      if (control.matches("input[type=checkbox], input[type=radio]")) fields.set(control, control.checked);
-      else if (control.matches("select")) fields.set(control, selectSnapshot(control));
-      else fields.set(control, control.value);
+      fields.set(control, fieldValue(control));
     }
     const multis = new Map();
     const multiChips = new Map();
@@ -525,6 +523,22 @@
       if (chips) multiChips.set(multi, chips);
     }
     return { fields, multis, multiChips, order: new WeakMap(reorderIds(form)) };
+  }
+
+  const fieldValue = control => control.matches("input[type=checkbox], input[type=radio]") ? control.checked : control.matches("select") ? selectSnapshot(control) : control.value;
+
+  // Server-rendered defaults, read by resetting detached copies.
+  function defaultsSnapshot(form) {
+    const snapshot = snapshotForm(form);
+    const probe = document.createElement("form");
+    const controls = [...snapshot.fields.keys()];
+    const copies = controls.map(control => control.cloneNode(true));
+    for (const copy of copies) copy.removeAttribute("form");
+    // Named controls shadow form members.
+    probe.replaceChildren(...copies);
+    HTMLFormElement.prototype.reset.call(probe);
+    controls.forEach((control, index) => snapshot.fields.set(control, fieldValue(copies[index])));
+    return snapshot;
   }
 
   function indexFormControls(form, names) {
@@ -731,7 +745,66 @@
     if (stateForms(event.target).length) setTimeout(() => updateForm(event.target));
   });
   // Swapped-in forms, and forms released after a request, which re-enables their submit buttons.
-  document.addEventListener("htmx:after:settle", event => initForms(event.target));
+  // Each swap first records tracked forms' server defaults and elements; on settle, only new controls and
+  // changed defaults rebase, so preserved, skipped or untouched ones keep theirs.
+  // The swapping request's own form keeps its submitted snapshot (mero:form-saved).
+  const swapDefaults = new WeakMap();
+  const lastSwaps = new WeakMap();
+  let swapSeq = 0;
+  const chipList = multi => multi.querySelector("[data-mero-multiselect-chips]");
+  document.addEventListener("htmx:before:swap", event => {
+    const { ctx, tasks } = event.detail;
+    const source = ctx.sourceElement;
+    const own = [formRequests.get(ctx), source, source?.form];
+    // Only forms a task's target contains or sits in can be re-rendered by it; a newer swap of a form wins.
+    for (const task of tasks) {
+      const before = new Map();
+      for (const form of document.querySelectorAll("form[data-mero-dirty]")) {
+        if (own.includes(form) || !formBaselines.has(form) || !(task.target?.contains(form) || form.contains(task.target))) continue;
+        const snapshot = defaultsSnapshot(form);
+        snapshot.lists = new Map([...snapshot.multis.keys()].map(multi => [multi, chipList(multi)]));
+        snapshot.rows = reorderIds(form);
+        lastSwaps.set(form, snapshot.seq = ++swapSeq);
+        before.set(form, snapshot);
+      }
+      swapDefaults.set(task, before);
+    }
+  });
+  // The chips as the swap rendered them, before the person can edit them again.
+  document.addEventListener("htmx:before:settle", event => {
+    for (const [form, before] of swapDefaults.get(event.detail.task) ?? []) {
+      before.rendered = new Map([...form.querySelectorAll("[data-mero-multiselect]")].map(multi => [multi, [multiSnapshot(multi), chipList(multi), lifecycle.captureMultiChips?.(multi)]]));
+    }
+  });
+  document.addEventListener("htmx:after:settle", event => {
+    for (const [form, before] of swapDefaults.get(event.detail.task) ?? []) {
+      const previous = formBaselines.get(form);
+      if (!form.isConnected || lastSwaps.get(form) !== before.seq) continue;
+      const snapshot = defaultsSnapshot(form);
+      for (const [control, value] of snapshot.fields) {
+        if (before.fields.get(control) === value && previous.fields.has(control)) snapshot.fields.set(control, previous.fields.get(control));
+      }
+      // A list keeps its saved order unless the swap reordered the rows it already had; added rows join that order.
+      for (const [list, ids] of reorderIds(form)) {
+        const old = before.rows.get(list);
+        if (old && previous.order.has(list) && old.filter(id => ids.includes(id)).join("\0") === ids.filter(id => old.includes(id)).join("\0")) snapshot.order.set(list, previous.order.get(list));
+      }
+      // A multiselect the swap re-rendered rebases on the chips it rendered; later edits stay a draft.
+      for (const [multi] of snapshot.multis) {
+        const [value, list, chips] = before.rendered?.get(multi) ?? [];
+        if (list && (before.multis.get(multi) !== value || before.lists.get(multi) !== list)) {
+          snapshot.multis.set(multi, value);
+          if (chips) snapshot.multiChips.set(multi, chips); else snapshot.multiChips.delete(multi);
+          continue;
+        }
+        snapshot.multiChips.delete(multi);
+        if (previous.multis.has(multi)) snapshot.multis.set(multi, previous.multis.get(multi));
+      }
+      formBaselines.set(form, snapshot);
+      for (const [multi, chips] of snapshot.multiChips) lifecycle.setMultiBaseline?.(multi, chips);
+    }
+    initForms(event.target);
+  });
   document.addEventListener("htmx:finally:request", event => {
     const form = event.detail.ctx.sourceElement?.closest?.("form");
     if (form && stateForms(form).length) queueMicrotask(() => updateForm(form));
