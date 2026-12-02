@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Empty State glyph variants:** added `.mero-empty-glyph-lock` for refused access and `.mero-empty-glyph-warning` for failures. They are drawn with the same CSS-only pseudo-elements and forced-colors handling as the default magnifier, which stays unchanged. Both are shown as the `Access refused` and `Failure` catalog variants. `.mero-empty-state p` now caps its reading measure at `60ch` and stays centred.
+
 ## 1.1.0 · 29 November 2026
 
 - **Application-defined grid focus and revision hooks:** added `data-mero-grid-focus-key`, `data-mero-grid-revision`, and `data-mero-grid-revision-header` in `ui/mero-collections.js` (and recorded them in `test/api-surface.json` and the `Data Grid` catalog template) so grids can use custom focus targets and revision headers alongside the legacy `data-inventory-revision` / `Inventory-Revision` conventions.
