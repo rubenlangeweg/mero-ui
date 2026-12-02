@@ -490,6 +490,11 @@
       if (!baseline.multis.has(multi)) baseline.multis.set(multi, multiSnapshot(multi));
       if (multiSnapshot(multi) !== baseline.multis.get(multi)) return true;
     }
+    // mero:reorder moves controls without changing their values, so compare their order too.
+    const kept = [...form.elements].filter(control => baseline.fields.has(control));
+    const keptSet = new Set(kept);
+    const saved = [...baseline.fields.keys()].filter(control => keptSet.has(control));
+    if (kept.some((control, index) => control !== saved[index])) return true;
     const clearPwd = form.hasAttribute("data-mero-clear-passwords");
     return [...form.elements].some(control => {
       if (control.closest?.("[data-mero-multiselect]") || !isTrackableField(control)) return false;
@@ -634,7 +639,7 @@
     confirms.forEach(checkConfirmation);
   }
   lifecycle.init.add(initForms);
-  for (const type of ["input", "change"]) document.addEventListener(type, event => {
+  for (const type of ["input", "change", "mero:reorder"]) document.addEventListener(type, event => {
     const form = event.target.form ?? event.target.closest?.("form");
     if (!form || !(form.matches("[data-mero-dirty]") || form.querySelector("[data-mero-show-when]"))) return;
     const multi = event.target.closest?.("[data-mero-multiselect]");

@@ -169,7 +169,10 @@
   const reorderRowSelector = '[data-mero-reorder] > [data-mero-reorder-id]';
   const reorderRows = list => [...list.children].filter(row => row.hasAttribute('data-mero-reorder-id'));
   function syncReorder(root) {
-    const lists = root.matches?.('[data-mero-reorder]') ? [root] : root.querySelectorAll?.('[data-mero-reorder]') || [];
+    // A swapped row is its own init root, so its containing list resyncs too.
+    const lists = new Set([root.closest?.('[data-mero-reorder]'), ...(root.querySelectorAll?.('[data-mero-reorder]') || [])]);
+    lists.delete(null);
+    lists.delete(undefined);
     for (const list of lists) {
       const rows = reorderRows(list);
       rows.forEach((row, index) => {
@@ -184,6 +187,9 @@
   syncReorder(document);
   lifecycle.init.add(syncReorder);
   function moveRow(row, offset, focusTarget) {
+    // A pending data-mero-form locks its rows, as it does its fields, unless it keeps them editable.
+    const busy = row.closest('form[data-mero-form][aria-busy=true]');
+    if (busy && !busy.getAttribute('data-mero-form').split(/\s+/).includes('keep-editable')) return;
     const list = row.parentElement;
     const rows = reorderRows(list);
     const from = rows.indexOf(row), to = from + offset;

@@ -124,3 +124,126 @@ test("issue #83: data-mero-reorder moves rows from the keyboard and the row menu
 
     assert.deepEqual(errors, []);
   });
+
+test("issue #83 review: autosave ends on the latest order and a swapped row resyncs its list's boundary moves",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const tab = await browser.newPage({ reducedMotion: "reduce" });
+    tab.setDefaultTimeout(5000);
+    const errors = [];
+    tab.on("pageerror", error => errors.push(error.message));
+    const posts = [];
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const withHtmx = body => page(body).replace("<link", '<script src="/htmx.js"></script><link');
+    await tab.route("http://mero.test/**", async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/list") return route.fulfill({ contentType: "text/html", body: withHtmx(listView) });
+      if (url.pathname === "/table") return route.fulfill({ contentType: "text/html", body: withHtmx(template) });
+      if (url.pathname === "/mero.css") return route.fulfill({ contentType: "text/css", body: await readFile(new URL("ui/mero.css", root)) });
+      if (url.pathname === "/htmx.js") return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL("public/vendor/htmx.min.js", root)) });
+      if (url.pathname === "/mero.js" || url.pathname === "/mero-collections.js") return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL("ui" + url.pathname, root)) });
+      if (url.pathname === "/demo/collections/order") {
+        posts.push(new URLSearchParams(route.request().postData() ?? "").getAll("order").join(","));
+        if (posts.length === 1) await held;
+        return route.fulfill({ contentType: "text/html", body: "<p>Saved</p>" });
+      }
+      if (url.pathname === "/row") {
+        return route.fulfill({ contentType: "text/html", body: `<tr data-mero-reorder-id="en"><th scope="row">English<input type="hidden" name="order" value="en"></th><td><code>en</code></td><td><div role="menu"><button type="button" role="menuitem" data-mero-reorder-move="up">Move up</button><button type="button" role="menuitem" data-mero-reorder-move="down">Move down</button></div></td></tr>` });
+      }
+      return route.fulfill({ status: 404, body: "" });
+    });
+
+    // Three quick moves while the first save is still in flight: the last request carries the final order.
+    await tab.goto("http://mero.test/list");
+    await tab.focus('[data-mero-reorder-id="en"]');
+    await tab.keyboard.press("Alt+ArrowDown");
+    while (posts.length === 0) await tab.waitForTimeout(20);
+    await tab.keyboard.press("Alt+ArrowDown");
+    await tab.keyboard.press("Alt+ArrowDown");
+    const order = await tab.evaluate(() => [...document.querySelectorAll(".mero-list-view > a")].map(row => row.dataset.meroReorderId).join(","));
+    assert.equal(order, "de,fr,nl,en");
+    release();
+    await tab.waitForFunction(() => document.querySelector("#reorder-list-result").textContent === "Saved");
+    await tab.waitForTimeout(300);
+    assert.equal(posts.at(-1), order, `posts: ${posts.join(" | ")}`);
+
+    // Replacing the first row with an htmx swap marks its Move up disabled again.
+    await tab.goto("http://mero.test/table");
+    await tab.evaluate(() => {
+      const row = document.querySelector('[data-mero-reorder-id="en"]');
+      window.htmx.ajax("GET", "/row", { target: row, swap: "outerHTML" });
+    });
+    await tab.waitForFunction(() => !document.querySelector("#language-en-actions"));
+    await tab.waitForFunction(() => document.querySelector('[data-mero-reorder-id="en"] [data-mero-reorder-move="up"]')?.getAttribute("aria-disabled") === "true");
+    assert.equal(await tab.evaluate(() => document.querySelector('[data-mero-reorder-id="en"] [data-mero-reorder-move="down"]').hasAttribute("aria-disabled")), false);
+
+    // Appending a row and initialising it moves the last-row boundary to the new row.
+    await tab.evaluate(() => {
+      const row = document.querySelector('[data-mero-reorder-id="nl"]').cloneNode(true);
+      row.dataset.meroReorderId = "it";
+      document.querySelector("tbody[data-mero-reorder]").append(row);
+      window.MeroUI.init(row);
+    });
+    assert.deepEqual(await tab.evaluate(() => ["nl", "it"].map(id => document.querySelector(`[data-mero-reorder-id="${id}"] [data-mero-reorder-move="down"]`).getAttribute("aria-disabled"))), [null, "true"]);
+    assert.deepEqual(errors, []);
+  });
+
+test("issue #83 review: a move makes a data-mero-dirty form dirty and waits while a data-mero-form request is pending",
+  { skip: !playwright && "Install Playwright to run the browser regression" }, async t => {
+    const engine = browserConfig.engine || "chromium";
+    const browser = await playwright[engine].launch({ executablePath: engine === "chromium" ? browserConfig.chromeExecutable : undefined });
+    t.after(() => browser.close());
+    const tab = await browser.newPage({ reducedMotion: "reduce" });
+    tab.setDefaultTimeout(5000);
+    const errors = [];
+    tab.on("pageerror", error => errors.push(error.message));
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const rows = ["en", "de", "fr"].map(code => `<tr data-mero-reorder-id="${code}"><th scope="row"><button type="button" id="row-${code}">${code}</button><input type="hidden" name="order" value="${code}"></th></tr>`).join("");
+    const body = `<form data-mero-form data-mero-dirty hx-post="/save" hx-swap="none"><table><tbody data-mero-reorder>${rows}</tbody></table><button id="save">Save</button></form>`;
+    await tab.route("http://mero.test/**", async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: page(body).replace("<link", '<script src="/htmx.js"></script><script defer src="/mero-forms.js"></script><link') });
+      if (url.pathname === "/mero.css") return route.fulfill({ contentType: "text/css", body: await readFile(new URL("ui/mero.css", root)) });
+      if (url.pathname === "/htmx.js") return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL("public/vendor/htmx.min.js", root)) });
+      if (/^\/mero(-collections|-forms)?\.js$/.test(url.pathname)) return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL("ui" + url.pathname, root)) });
+      if (url.pathname === "/save") {
+        await held;
+        return route.fulfill({ status: 200, body: "", headers: { "HX-Trigger": JSON.stringify({ "mero:form-saved": {} }) } });
+      }
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await tab.goto("http://mero.test/");
+    const order = () => tab.evaluate(() => [...document.querySelectorAll("tbody > tr")].map(row => row.dataset.meroReorderId).join(","));
+    const saveDisabled = () => tab.evaluate(() => document.querySelector("#save").disabled);
+    assert.equal(await saveDisabled(), true);
+
+    // A move enables Save; moving back to the saved order disables it again.
+    await tab.focus("#row-fr");
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await order(), "en,fr,de");
+    assert.equal(await saveDisabled(), false);
+    await tab.keyboard.press("Alt+ArrowDown");
+    assert.equal(await saveDisabled(), true);
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await saveDisabled(), false);
+
+    // While the save is pending the rows stay put.
+    await tab.click("#save");
+    await tab.waitForFunction(() => document.querySelector("form").getAttribute("aria-busy") === "true");
+    await tab.focus("#row-fr");
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await order(), "en,fr,de");
+    release();
+    await tab.waitForFunction(() => !document.querySelector("form").hasAttribute("aria-busy"));
+    // The saved order is the new baseline.
+    await tab.waitForFunction(() => document.querySelector("#save").disabled);
+    await tab.focus("#row-fr");
+    await tab.keyboard.press("Alt+ArrowUp");
+    assert.equal(await order(), "fr,en,de");
+    assert.equal(await saveDisabled(), false);
+    assert.deepEqual(errors, []);
+  });
