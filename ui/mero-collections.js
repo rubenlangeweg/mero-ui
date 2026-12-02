@@ -160,6 +160,65 @@
       moveCard(input.closest('.mero-kanban-card'), [...lanes].find(lane => lane.dataset.lane === input.value));
     }
   });
+  // [data-mero-reorder]: its [data-mero-reorder-id] children move with Alt+Arrow keys or a [data-mero-reorder-move] control.
+  // The row itself moves, so hidden inputs inside it post the new order with the enclosing form.
+  const lifecycle = (globalThis[Symbol.for('mero.lifecycle')] ??= { init: new Set(), cleanup: new Set(), defaults: {}, config: { locale: null, dialogBackdrop: 'mero-only', messages: {} } });
+  const config = (lifecycle.config ??= { locale: null, dialogBackdrop: 'mero-only', messages: {} });
+  const reorderMoved = '{label} moved to position {position} of {count}';
+  (lifecycle.defaults ??= {}).reorderMoved = reorderMoved;
+  const reorderRowSelector = '[data-mero-reorder] > [data-mero-reorder-id]';
+  const reorderRows = list => [...list.children].filter(row => row.hasAttribute('data-mero-reorder-id'));
+  function syncReorder(root) {
+    // A swapped row is its own init root, so its containing list resyncs too.
+    const lists = new Set([root.closest?.('[data-mero-reorder]'), ...(root.querySelectorAll?.('[data-mero-reorder]') || [])]);
+    lists.delete(null);
+    lists.delete(undefined);
+    for (const list of lists) {
+      const rows = reorderRows(list);
+      rows.forEach((row, index) => {
+        for (const control of row.querySelectorAll('[data-mero-reorder-move]')) {
+          if (control.closest(reorderRowSelector) !== row) continue;
+          if (control.dataset.meroReorderMove === 'up' ? index === 0 : index === rows.length - 1) control.setAttribute('aria-disabled', 'true');
+          else control.removeAttribute('aria-disabled');
+        }
+      });
+    }
+  }
+  syncReorder(document);
+  lifecycle.init.add(syncReorder);
+  function moveRow(row, offset, focusTarget) {
+    // A pending data-mero-form locks its rows, as it does its fields, unless it keeps them editable.
+    const busy = row.closest('form[data-mero-form][aria-busy=true]');
+    if (busy && !busy.getAttribute('data-mero-form').split(/\s+/).includes('keep-editable')) return;
+    const list = row.parentElement;
+    const rows = reorderRows(list);
+    const from = rows.indexOf(row), to = from + offset;
+    if (to < 0 || to >= rows.length) return;
+    // Move the neighbour so focus inside the row is never detached.
+    if (offset < 0) row.after(rows[to]);
+    else row.before(rows[to]);
+    syncReorder(list);
+    if (focusTarget && document.activeElement !== focusTarget) focusTarget.focus({preventScroll:true});
+    row.scrollIntoView({block:'nearest'});
+    let status;
+    for (let node = list; node && !status; node = node.parentElement) status = node.querySelector('[data-mero-reorder-status]');
+    if (status) {
+      const name = row.dataset.meroReorderLabel ?? [...(row.querySelector('th[scope=row],[role=rowheader],strong') ?? row).childNodes].filter(child => !child.matches?.('[data-mero-cell-label],template')).map(child => child.textContent).join('').trim();
+      const vars = { label:name, position:to+1, count:rows.length };
+      status.textContent = (config.messages.reorderMoved ?? reorderMoved).replace(/\{(label|position|count)\}/g, (_, key) => vars[key]);
+    }
+    const order = reorderRows(list).map(item => item.dataset.meroReorderId);
+    row.dispatchEvent(new CustomEvent('mero:reorder',{bubbles:true,detail:{id:row.dataset.meroReorderId,row,from,to,order}}));
+  }
+  document.addEventListener('keydown', event => {
+    const target = event.target;
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    const row = target.closest?.(reorderRowSelector);
+    // Fields and open menus keep their own Alt+Arrow behaviour.
+    if (!row || target.isContentEditable || target.matches('input,textarea,select') || target.closest('[role=menu]')) return;
+    event.preventDefault();
+    moveRow(row, event.key === 'ArrowUp' ? -1 : 1);
+  });
   let draggedCard;
   document.addEventListener('dragstart', event => {
     const card = event.target.closest('.mero-kanban-card[draggable=true]');
@@ -271,6 +330,13 @@
   },true);
   document.addEventListener('click', event => {
     const el = event.target;
+    const move = el.closest('[data-mero-reorder-move]');
+    const moveRowTarget = move?.closest(reorderRowSelector);
+    if (moveRowTarget && !move.matches(':disabled,[aria-disabled=true]')) {
+      // A menu item returns focus to its menu button, which moves with the row.
+      const menu = move.closest('[popover][role=menu]');
+      moveRow(moveRowTarget, move.dataset.meroReorderMove === 'up' ? -1 : 1, menu ? document.querySelector(`[popovertarget="${CSS.escape(menu.id)}"]`) : move);
+    }
     if (el.closest('[data-grid-clear]')) {
       const grid = el.closest(gridSelector);
       grid.querySelectorAll(rowSelector).forEach(box => {box.checked=false;});
